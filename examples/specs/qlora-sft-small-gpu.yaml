@@ -1,0 +1,62 @@
+apiVersion: nebulith/v1
+kind: TrainingJob
+
+metadata:
+  name: arithmetic-tutor-qlora
+  tags: [sft, qlora, smoke-test]
+  description: QLoRA fine-tuning of a 0.6B model; fits any CUDA GPU with 4 GB or more.
+
+model:
+  source: hf
+  id: Qwen/Qwen3-0.6B
+  dtype: bfloat16
+  attn_implementation: sdpa
+  quantization:
+    method: bitsandbytes
+    bits: 4
+
+data:
+  schema: chat
+  train:
+    - path: ../datasets/tiny-chat.jsonl
+      format: jsonl
+  validation:
+    split_ratio: 0.125
+  preprocessing:
+    max_seq_length: 256
+    completion_only_loss: true
+
+training:
+  objective: sft
+  adapter:
+    type: lora
+    r: 16
+    alpha: 32
+  hyperparameters:
+    max_steps: 30
+    learning_rate: 2.0e-4
+    per_device_batch_size: 4
+    gradient_accumulation_steps: 1
+    optimizer: paged_adamw_8bit
+  precision: bf16
+
+evaluation:
+  strategy: steps
+  every: 10
+  metrics: [loss, perplexity]
+
+checkpointing:
+  every: 15
+  keep_last: 2
+
+resources:
+  target: local
+  gpus_per_node: 1
+
+output:
+  exports:
+    - type: adapter
+    - type: merged
+
+tracking:
+  log_every: 5

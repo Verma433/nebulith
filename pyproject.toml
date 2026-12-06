@@ -1,0 +1,91 @@
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+nebulith = { workspace = true }
+torch = [{ index = "pytorch-cuda", marker = "sys_platform != 'darwin'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cuda"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[dependency-groups]
+dev = [
+    "nebulith[agent,engine,server]",
+    "import-linter>=2.1",
+    "pyright>=1.1.390",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.8",
+    "types-psutil>=6.1",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["packages/nebulith/src", "packages/nebulith/tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "N", "B", "UP", "S", "C4", "SIM", "RET",
+    "ARG", "PTH", "PT", "TID", "ERA", "RUF", "PL",
+]
+ignore = ["PLR0911", "PLR0913", "PLR2004"]
+
+[tool.ruff.lint.per-file-ignores]
+"packages/nebulith/tests/**" = ["S101", "S105", "S106", "PLR2004", "ARG"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "parents"
+
+[tool.pyright]
+include = ["packages/nebulith/src", "packages/nebulith/tests"]
+strict = [
+    "packages/nebulith/src/nebulith/__init__.py",
+    "packages/nebulith/src/nebulith/agent",
+    "packages/nebulith/src/nebulith/cli",
+    "packages/nebulith/src/nebulith/common",
+    "packages/nebulith/src/nebulith/events",
+    "packages/nebulith/src/nebulith/hardware",
+    "packages/nebulith/src/nebulith/protocol",
+    "packages/nebulith/src/nebulith/server",
+    "packages/nebulith/src/nebulith/spec",
+]
+pythonVersion = "3.12"
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+testpaths = ["packages/nebulith/tests"]
+addopts = ["-ra", "--strict-markers", "--import-mode=importlib"]
+markers = [
+    "gpu: requires an NVIDIA GPU; skipped when none is detected",
+    "slow: longer-running CPU test",
+    "remote: requires an SSH target set in NEBULITH_TEST_SSH_TARGET",
+]
+
+[tool.coverage.run]
+source = ["nebulith"]
+branch = true
+
+[tool.importlinter]
+root_package = "nebulith"
+
+[[tool.importlinter.contracts]]
+name = "Layered architecture"
+type = "layers"
+layers = [
+    "nebulith.cli",
+    "nebulith.agent | nebulith.engine | nebulith.server",
+    "nebulith.hardware",
+    "nebulith.protocol",
+    "nebulith.spec | nebulith.events",
+    "nebulith.common",
+]
+
+[[tool.importlinter.contracts]]
+name = "Control plane reaches agents only over HTTP"
+type = "forbidden"
+source_modules = ["nebulith.server"]
+forbidden_modules = ["nebulith.agent", "nebulith.engine", "nebulith.hardware"]

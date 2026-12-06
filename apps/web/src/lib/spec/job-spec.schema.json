@@ -1,0 +1,1873 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nebulith:v1:training-job",
+  "$defs": {
+    "Adapter": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/AdapterType",
+          "default": "lora",
+          "description": "Parameter-efficient adapter. none trains all weights.",
+          "docs": "https://huggingface.co/docs/peft/main/en/package_reference/lora"
+        },
+        "r": {
+          "default": 16,
+          "description": "LoRA rank.",
+          "docs": "https://huggingface.co/docs/peft/main/en/package_reference/lora",
+          "maximum": 4096,
+          "minimum": 1,
+          "title": "R",
+          "type": "integer"
+        },
+        "alpha": {
+          "default": 32,
+          "description": "LoRA scaling factor.",
+          "docs": "https://huggingface.co/docs/peft/main/en/package_reference/lora",
+          "minimum": 1,
+          "title": "Alpha",
+          "type": "integer"
+        },
+        "dropout": {
+          "default": 0.05,
+          "description": "Dropout on adapter inputs.",
+          "exclusiveMaximum": 1,
+          "minimum": 0,
+          "title": "Dropout",
+          "type": "number"
+        },
+        "target_modules": {
+          "anyOf": [
+            {
+              "const": "all-linear",
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "default": "all-linear",
+          "description": "Modules that receive adapters: all-linear or a list of module names.",
+          "docs": "https://huggingface.co/docs/peft/main/en/package_reference/lora",
+          "title": "Target Modules"
+        },
+        "use_rslora": {
+          "default": false,
+          "description": "Rank-stabilized scaling alpha/sqrt(r).",
+          "title": "Use Rslora",
+          "type": "boolean"
+        }
+      },
+      "title": "Adapter",
+      "type": "object"
+    },
+    "AdapterExport": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "adapter",
+          "description": "Save adapter weights only.",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "AdapterExport",
+      "type": "object"
+    },
+    "AdapterType": {
+      "enum": [
+        "none",
+        "lora",
+        "dora",
+        "ia3"
+      ],
+      "title": "AdapterType",
+      "type": "string"
+    },
+    "AttentionImplementation": {
+      "enum": [
+        "eager",
+        "sdpa",
+        "flash_attention_2"
+      ],
+      "title": "AttentionImplementation",
+      "type": "string"
+    },
+    "CheckpointStrategy": {
+      "enum": [
+        "steps",
+        "epoch",
+        "minutes"
+      ],
+      "title": "CheckpointStrategy",
+      "type": "string"
+    },
+    "Checkpointing": {
+      "additionalProperties": false,
+      "properties": {
+        "strategy": {
+          "$ref": "#/$defs/CheckpointStrategy",
+          "default": "steps",
+          "description": "Unit of the checkpoint interval."
+        },
+        "every": {
+          "default": 500,
+          "description": "Interval between checkpoints in the chosen unit.",
+          "minimum": 1,
+          "title": "Every",
+          "type": "integer"
+        },
+        "keep_last": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": 3,
+          "description": "Most recent checkpoints to keep. null keeps all.",
+          "title": "Keep Last"
+        },
+        "keep_best": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KeepBest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Also keep the best checkpoint by a metric."
+        },
+        "resume_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "latest, a checkpoint ID, or a checkpoint path to resume from.",
+          "title": "Resume From"
+        }
+      },
+      "title": "Checkpointing",
+      "type": "object"
+    },
+    "ConfigModel": {
+      "additionalProperties": false,
+      "properties": {
+        "trust_remote_code": {
+          "default": false,
+          "description": "Execute Python code shipped with the model. Enable only for trusted sources.",
+          "title": "Trust Remote Code",
+          "type": "boolean"
+        },
+        "hub_kernels": {
+          "default": false,
+          "description": "Download and run optimized compute kernels from the Hugging Face Hub. Executes third-party compiled code; enable only for trusted environments.",
+          "title": "Hub Kernels",
+          "type": "boolean"
+        },
+        "dtype": {
+          "$ref": "#/$defs/DType",
+          "default": "bfloat16",
+          "description": "Data type for non-quantized weights."
+        },
+        "attn_implementation": {
+          "$ref": "#/$defs/AttentionImplementation",
+          "default": "sdpa",
+          "description": "Attention kernel. flash_attention_2 needs a supported GPU and package.",
+          "docs": "https://huggingface.co/docs/transformers/main/en/attention_interface"
+        },
+        "quantization": {
+          "$ref": "#/$defs/Quantization",
+          "description": "Weight quantization applied when loading."
+        },
+        "source": {
+          "const": "config",
+          "description": "Initialize random weights from a configuration.",
+          "title": "Source",
+          "type": "string"
+        },
+        "config": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "additionalProperties": true,
+              "type": "object"
+            }
+          ],
+          "description": "Path to a config.json on the compute target, or the configuration inline.",
+          "title": "Config"
+        }
+      },
+      "required": [
+        "source",
+        "config"
+      ],
+      "title": "ConfigModel",
+      "type": "object"
+    },
+    "ContainerEnvironment": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "container",
+          "description": "Run inside a container image.",
+          "title": "Type",
+          "type": "string"
+        },
+        "image": {
+          "description": "Image reference or .sif file path.",
+          "minLength": 1,
+          "title": "Image",
+          "type": "string"
+        },
+        "runtime": {
+          "default": "apptainer",
+          "description": "Container runtime.",
+          "enum": [
+            "apptainer",
+            "docker"
+          ],
+          "title": "Runtime",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "image"
+      ],
+      "title": "ContainerEnvironment",
+      "type": "object"
+    },
+    "ContinuedPretrain": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "continued_pretrain",
+          "description": "Continue next-token training of a pretrained model on raw text.",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "ContinuedPretrain",
+      "type": "object"
+    },
+    "DType": {
+      "enum": [
+        "float32",
+        "float16",
+        "bfloat16"
+      ],
+      "title": "DType",
+      "type": "string"
+    },
+    "DataConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "schema": {
+          "$ref": "#/$defs/DataSchema",
+          "description": "Structure of each sample.",
+          "docs": "https://huggingface.co/docs/trl/main/en/dataset_formats"
+        },
+        "train": {
+          "description": "Training datasets.",
+          "items": {
+            "$ref": "#/$defs/DatasetSource"
+          },
+          "minItems": 1,
+          "title": "Train",
+          "type": "array"
+        },
+        "validation": {
+          "$ref": "#/$defs/ValidationSplit",
+          "default": {
+            "split_ratio": null,
+            "sources": []
+          },
+          "description": "Validation data."
+        },
+        "preprocessing": {
+          "$ref": "#/$defs/Preprocessing",
+          "description": "Tokenization and sample preparation."
+        }
+      },
+      "required": [
+        "schema",
+        "train"
+      ],
+      "title": "DataConfig",
+      "type": "object"
+    },
+    "DataFormat": {
+      "enum": [
+        "jsonl",
+        "json",
+        "csv",
+        "tsv",
+        "parquet",
+        "arrow",
+        "text",
+        "hf"
+      ],
+      "title": "DataFormat",
+      "type": "string"
+    },
+    "DataSchema": {
+      "enum": [
+        "text",
+        "prompt_completion",
+        "instruction",
+        "chat",
+        "preference",
+        "unpaired_preference"
+      ],
+      "title": "DataSchema",
+      "type": "string"
+    },
+    "DatasetSource": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "description": "File, directory or glob on the compute target; a Hub ID when format is hf.",
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "format": {
+          "$ref": "#/$defs/DataFormat",
+          "description": "File format of the dataset.",
+          "docs": "https://huggingface.co/docs/datasets/main/en/loading"
+        },
+        "subset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Dataset configuration name (Hub datasets).",
+          "title": "Subset"
+        },
+        "split": {
+          "default": "train",
+          "description": "Split to read from the source.",
+          "minLength": 1,
+          "title": "Split",
+          "type": "string"
+        },
+        "weight": {
+          "default": 1.0,
+          "description": "Relative sampling weight when mixing multiple datasets.",
+          "exclusiveMinimum": 0,
+          "title": "Weight",
+          "type": "number"
+        },
+        "columns": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Maps schema fields to source column names, e.g. messages: conversation.",
+          "title": "Columns",
+          "type": "object"
+        }
+      },
+      "required": [
+        "path",
+        "format"
+      ],
+      "title": "DatasetSource",
+      "type": "object"
+    },
+    "DeepSpeed": {
+      "additionalProperties": false,
+      "properties": {
+        "stage": {
+          "default": 2,
+          "description": "ZeRO stage: 1 shards optimizer, 2 adds gradients, 3 adds parameters.",
+          "docs": "https://huggingface.co/docs/accelerate/main/en/usage_guides/deepspeed",
+          "enum": [
+            1,
+            2,
+            3
+          ],
+          "title": "Stage",
+          "type": "integer"
+        },
+        "offload_optimizer": {
+          "default": false,
+          "description": "Offload optimizer to CPU RAM.",
+          "title": "Offload Optimizer",
+          "type": "boolean"
+        },
+        "offload_parameters": {
+          "default": false,
+          "description": "Offload parameters to CPU RAM. Requires stage 3.",
+          "title": "Offload Parameters",
+          "type": "boolean"
+        }
+      },
+      "title": "DeepSpeed",
+      "type": "object"
+    },
+    "Distribution": {
+      "enum": [
+        "auto",
+        "none",
+        "ddp",
+        "fsdp",
+        "deepspeed"
+      ],
+      "title": "Distribution",
+      "type": "string"
+    },
+    "Dpo": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "dpo",
+          "description": "Direct Preference Optimization.",
+          "docs": "https://huggingface.co/docs/trl/main/en/dpo_trainer",
+          "title": "Type",
+          "type": "string"
+        },
+        "beta": {
+          "default": 0.1,
+          "description": "Strength of the KL penalty to the reference.",
+          "exclusiveMinimum": 0,
+          "title": "Beta",
+          "type": "number"
+        },
+        "loss_type": {
+          "default": "sigmoid",
+          "description": "DPO loss variant.",
+          "enum": [
+            "sigmoid",
+            "hinge",
+            "ipo",
+            "robust"
+          ],
+          "title": "Loss Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Dpo",
+      "type": "object"
+    },
+    "EarlyStopping": {
+      "additionalProperties": false,
+      "properties": {
+        "metric": {
+          "default": "eval_loss",
+          "description": "Metric to monitor.",
+          "minLength": 1,
+          "title": "Metric",
+          "type": "string"
+        },
+        "mode": {
+          "default": "min",
+          "description": "Whether lower or higher is better.",
+          "enum": [
+            "min",
+            "max"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "patience": {
+          "default": 3,
+          "description": "Evaluations without improvement before stopping.",
+          "minimum": 1,
+          "title": "Patience",
+          "type": "integer"
+        },
+        "min_delta": {
+          "default": 0.0,
+          "description": "Minimum change that counts as improvement.",
+          "minimum": 0,
+          "title": "Min Delta",
+          "type": "number"
+        }
+      },
+      "title": "EarlyStopping",
+      "type": "object"
+    },
+    "Evaluation": {
+      "additionalProperties": false,
+      "properties": {
+        "strategy": {
+          "$ref": "#/$defs/EvaluationStrategy",
+          "default": "no",
+          "description": "When to evaluate on validation data.",
+          "docs": "https://huggingface.co/docs/transformers/main_classes/trainer#transformers.TrainingArguments"
+        },
+        "every": {
+          "default": 500,
+          "description": "Steps between evaluations when strategy is steps.",
+          "minimum": 1,
+          "title": "Every",
+          "type": "integer"
+        },
+        "metrics": {
+          "default": [
+            "loss"
+          ],
+          "description": "Metrics computed at each evaluation.",
+          "items": {
+            "enum": [
+              "loss",
+              "perplexity"
+            ],
+            "type": "string"
+          },
+          "title": "Metrics",
+          "type": "array"
+        }
+      },
+      "title": "Evaluation",
+      "type": "object"
+    },
+    "EvaluationStrategy": {
+      "enum": [
+        "no",
+        "steps",
+        "epoch"
+      ],
+      "title": "EvaluationStrategy",
+      "type": "string"
+    },
+    "ExistingEnvironment": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "existing",
+          "description": "Use a Python environment you manage.",
+          "title": "Type",
+          "type": "string"
+        },
+        "python": {
+          "description": "Path to the Python interpreter.",
+          "minLength": 1,
+          "title": "Python",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "python"
+      ],
+      "title": "ExistingEnvironment",
+      "type": "object"
+    },
+    "Fsdp": {
+      "additionalProperties": false,
+      "properties": {
+        "sharding": {
+          "$ref": "#/$defs/FsdpSharding",
+          "default": "full_shard",
+          "description": "What FSDP shards across GPUs.",
+          "docs": "https://huggingface.co/docs/accelerate/main/en/usage_guides/fsdp"
+        },
+        "auto_wrap": {
+          "default": "transformer_layer",
+          "description": "How the model is split into FSDP units.",
+          "enum": [
+            "transformer_layer",
+            "size"
+          ],
+          "title": "Auto Wrap",
+          "type": "string"
+        },
+        "cpu_offload": {
+          "default": false,
+          "description": "Offload parameters to CPU RAM.",
+          "title": "Cpu Offload",
+          "type": "boolean"
+        }
+      },
+      "title": "Fsdp",
+      "type": "object"
+    },
+    "FsdpSharding": {
+      "enum": [
+        "full_shard",
+        "shard_grad_op",
+        "hybrid_shard",
+        "no_shard"
+      ],
+      "title": "FsdpSharding",
+      "type": "string"
+    },
+    "GgufExport": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "gguf",
+          "description": "Convert to GGUF for llama.cpp-based runtimes.",
+          "title": "Type",
+          "type": "string"
+        },
+        "quantization": {
+          "$ref": "#/$defs/GgufQuantization",
+          "default": "q4_k_m",
+          "description": "GGUF quantization type.",
+          "docs": "https://github.com/ggml-org/llama.cpp/blob/master/tools/quantize/README.md"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "GgufExport",
+      "type": "object"
+    },
+    "GgufQuantization": {
+      "enum": [
+        "f16",
+        "bf16",
+        "q8_0",
+        "q6_k",
+        "q5_k_m",
+        "q4_k_m",
+        "q3_k_m",
+        "q2_k"
+      ],
+      "title": "GgufQuantization",
+      "type": "string"
+    },
+    "HubModel": {
+      "additionalProperties": false,
+      "properties": {
+        "trust_remote_code": {
+          "default": false,
+          "description": "Execute Python code shipped with the model. Enable only for trusted sources.",
+          "title": "Trust Remote Code",
+          "type": "boolean"
+        },
+        "hub_kernels": {
+          "default": false,
+          "description": "Download and run optimized compute kernels from the Hugging Face Hub. Executes third-party compiled code; enable only for trusted environments.",
+          "title": "Hub Kernels",
+          "type": "boolean"
+        },
+        "dtype": {
+          "$ref": "#/$defs/DType",
+          "default": "bfloat16",
+          "description": "Data type for non-quantized weights."
+        },
+        "attn_implementation": {
+          "$ref": "#/$defs/AttentionImplementation",
+          "default": "sdpa",
+          "description": "Attention kernel. flash_attention_2 needs a supported GPU and package.",
+          "docs": "https://huggingface.co/docs/transformers/main/en/attention_interface"
+        },
+        "quantization": {
+          "$ref": "#/$defs/Quantization",
+          "description": "Weight quantization applied when loading."
+        },
+        "source": {
+          "const": "hf",
+          "description": "Load from the Hugging Face Hub.",
+          "title": "Source",
+          "type": "string"
+        },
+        "id": {
+          "description": "Repository ID, for example Qwen/Qwen3-8B.",
+          "pattern": "^[\\w.-]+(/[\\w.-]+)?$",
+          "title": "Id",
+          "type": "string"
+        },
+        "revision": {
+          "default": "main",
+          "description": "Branch, tag or commit hash to load.",
+          "minLength": 1,
+          "title": "Revision",
+          "type": "string"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Secret reference for gated or private repos.",
+          "title": "Token"
+        }
+      },
+      "required": [
+        "source",
+        "id"
+      ],
+      "title": "HubModel",
+      "type": "object"
+    },
+    "Hyperparameters": {
+      "additionalProperties": false,
+      "properties": {
+        "epochs": {
+          "default": 3.0,
+          "description": "Passes over the training data.",
+          "docs": "https://huggingface.co/docs/transformers/main_classes/trainer#transformers.TrainingArguments",
+          "exclusiveMinimum": 0,
+          "title": "Epochs",
+          "type": "number"
+        },
+        "max_steps": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Total optimizer steps. Overrides epochs when set.",
+          "title": "Max Steps"
+        },
+        "learning_rate": {
+          "default": 0.0002,
+          "description": "Peak learning rate after warmup.",
+          "docs": "https://huggingface.co/docs/transformers/main_classes/trainer#transformers.TrainingArguments",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Learning Rate",
+          "type": "number"
+        },
+        "lr_scheduler": {
+          "$ref": "#/$defs/LrScheduler",
+          "default": "cosine",
+          "description": "Learning rate schedule.",
+          "docs": "https://huggingface.co/docs/transformers/main_classes/trainer#transformers.TrainingArguments"
+        },
+        "warmup_ratio": {
+          "default": 0.03,
+          "description": "Fraction of total steps spent warming up.",
+          "exclusiveMaximum": 1,
+          "minimum": 0,
+          "title": "Warmup Ratio",
+          "type": "number"
+        },
+        "warmup_steps": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Warmup length in steps. Overrides warmup_ratio when set.",
+          "title": "Warmup Steps"
+        },
+        "optimizer": {
+          "$ref": "#/$defs/Optimizer",
+          "default": "adamw_torch_fused",
+          "description": "Optimizer.",
+          "docs": "https://huggingface.co/docs/transformers/main_classes/trainer#transformers.TrainingArguments"
+        },
+        "weight_decay": {
+          "default": 0.0,
+          "description": "Decoupled weight decay.",
+          "minimum": 0,
+          "title": "Weight Decay",
+          "type": "number"
+        },
+        "per_device_batch_size": {
+          "default": 1,
+          "description": "Samples per GPU per forward pass.",
+          "minimum": 1,
+          "title": "Per Device Batch Size",
+          "type": "integer"
+        },
+        "gradient_accumulation_steps": {
+          "default": 1,
+          "description": "Forward passes accumulated before each optimizer step.",
+          "minimum": 1,
+          "title": "Gradient Accumulation Steps",
+          "type": "integer"
+        },
+        "max_grad_norm": {
+          "default": 1.0,
+          "description": "Gradient clipping threshold. 0 disables.",
+          "minimum": 0,
+          "title": "Max Grad Norm",
+          "type": "number"
+        },
+        "seed": {
+          "default": 42,
+          "description": "Random seed for weights init, dropout and sampling.",
+          "minimum": 0,
+          "title": "Seed",
+          "type": "integer"
+        }
+      },
+      "title": "Hyperparameters",
+      "type": "object"
+    },
+    "KeepBest": {
+      "additionalProperties": false,
+      "properties": {
+        "metric": {
+          "default": "eval_loss",
+          "description": "Metric used to rank checkpoints.",
+          "minLength": 1,
+          "title": "Metric",
+          "type": "string"
+        },
+        "mode": {
+          "default": "min",
+          "description": "Whether lower or higher is better.",
+          "enum": [
+            "min",
+            "max"
+          ],
+          "title": "Mode",
+          "type": "string"
+        }
+      },
+      "title": "KeepBest",
+      "type": "object"
+    },
+    "Kto": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "kto",
+          "description": "Kahneman-Tversky Optimization on unpaired feedback.",
+          "docs": "https://huggingface.co/docs/trl/main/en/kto_trainer",
+          "title": "Type",
+          "type": "string"
+        },
+        "beta": {
+          "default": 0.1,
+          "description": "Strength of the KL penalty to the reference.",
+          "exclusiveMinimum": 0,
+          "title": "Beta",
+          "type": "number"
+        },
+        "desirable_weight": {
+          "default": 1.0,
+          "description": "Loss weight for desirable samples.",
+          "exclusiveMinimum": 0,
+          "title": "Desirable Weight",
+          "type": "number"
+        },
+        "undesirable_weight": {
+          "default": 1.0,
+          "description": "Loss weight for undesirable samples.",
+          "exclusiveMinimum": 0,
+          "title": "Undesirable Weight",
+          "type": "number"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Kto",
+      "type": "object"
+    },
+    "LocalModel": {
+      "additionalProperties": false,
+      "properties": {
+        "trust_remote_code": {
+          "default": false,
+          "description": "Execute Python code shipped with the model. Enable only for trusted sources.",
+          "title": "Trust Remote Code",
+          "type": "boolean"
+        },
+        "hub_kernels": {
+          "default": false,
+          "description": "Download and run optimized compute kernels from the Hugging Face Hub. Executes third-party compiled code; enable only for trusted environments.",
+          "title": "Hub Kernels",
+          "type": "boolean"
+        },
+        "dtype": {
+          "$ref": "#/$defs/DType",
+          "default": "bfloat16",
+          "description": "Data type for non-quantized weights."
+        },
+        "attn_implementation": {
+          "$ref": "#/$defs/AttentionImplementation",
+          "default": "sdpa",
+          "description": "Attention kernel. flash_attention_2 needs a supported GPU and package.",
+          "docs": "https://huggingface.co/docs/transformers/main/en/attention_interface"
+        },
+        "quantization": {
+          "$ref": "#/$defs/Quantization",
+          "description": "Weight quantization applied when loading."
+        },
+        "source": {
+          "const": "local",
+          "description": "Load from a directory on the compute target.",
+          "title": "Source",
+          "type": "string"
+        },
+        "path": {
+          "description": "Directory containing config.json and weights.",
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "path"
+      ],
+      "title": "LocalModel",
+      "type": "object"
+    },
+    "LrScheduler": {
+      "enum": [
+        "linear",
+        "cosine",
+        "cosine_with_restarts",
+        "polynomial",
+        "constant",
+        "constant_with_warmup",
+        "warmup_stable_decay"
+      ],
+      "title": "LrScheduler",
+      "type": "string"
+    },
+    "ManagedEnvironment": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "managed",
+          "description": "Nebulith creates and caches a matching Python environment.",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "ManagedEnvironment",
+      "type": "object"
+    },
+    "Memory": {
+      "additionalProperties": false,
+      "properties": {
+        "gradient_checkpointing": {
+          "default": true,
+          "description": "Recompute activations in the backward pass to save memory (~20% slower).",
+          "docs": "https://huggingface.co/docs/transformers/main_classes/trainer#transformers.TrainingArguments",
+          "title": "Gradient Checkpointing",
+          "type": "boolean"
+        },
+        "cpu_offload": {
+          "default": false,
+          "description": "Keep optimizer states in CPU RAM. Saves VRAM, costs speed.",
+          "title": "Cpu Offload",
+          "type": "boolean"
+        }
+      },
+      "title": "Memory",
+      "type": "object"
+    },
+    "MergedExport": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "merged",
+          "description": "Merge adapters into the base weights.",
+          "title": "Type",
+          "type": "string"
+        },
+        "dtype": {
+          "$ref": "#/$defs/DType",
+          "default": "bfloat16",
+          "description": "Data type of the merged weights."
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "MergedExport",
+      "type": "object"
+    },
+    "Metadata": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Run name: lowercase letters, digits, dots, dashes and underscores.",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "project": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Project this run belongs to.",
+          "title": "Project"
+        },
+        "tags": {
+          "default": [],
+          "description": "Free-form labels.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        },
+        "description": {
+          "default": "",
+          "description": "Human-readable notes.",
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Metadata",
+      "type": "object"
+    },
+    "MlflowTracking": {
+      "additionalProperties": false,
+      "properties": {
+        "tracking_uri": {
+          "description": "MLflow tracking server or file URI.",
+          "minLength": 1,
+          "title": "Tracking Uri",
+          "type": "string"
+        },
+        "experiment": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Experiment name.",
+          "title": "Experiment"
+        }
+      },
+      "required": [
+        "tracking_uri"
+      ],
+      "title": "MlflowTracking",
+      "type": "object"
+    },
+    "Optimizer": {
+      "enum": [
+        "adamw_torch",
+        "adamw_torch_fused",
+        "adamw_bnb_8bit",
+        "paged_adamw_8bit",
+        "paged_adamw_32bit",
+        "adafactor",
+        "lion_32bit",
+        "lion_8bit",
+        "sgd"
+      ],
+      "title": "Optimizer",
+      "type": "string"
+    },
+    "Orpo": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "orpo",
+          "description": "Odds Ratio Preference Optimization; no reference model.",
+          "docs": "https://huggingface.co/docs/trl/main/en/orpo_trainer",
+          "title": "Type",
+          "type": "string"
+        },
+        "beta": {
+          "default": 0.1,
+          "description": "Weight of the odds-ratio loss.",
+          "exclusiveMinimum": 0,
+          "title": "Beta",
+          "type": "number"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Orpo",
+      "type": "object"
+    },
+    "Output": {
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Output directory on the target. Defaults to the run directory.",
+          "title": "Dir"
+        },
+        "exports": {
+          "default": [],
+          "description": "Artifacts produced after training.",
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "adapter": "#/$defs/AdapterExport",
+                "gguf": "#/$defs/GgufExport",
+                "merged": "#/$defs/MergedExport"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/AdapterExport"
+              },
+              {
+                "$ref": "#/$defs/MergedExport"
+              },
+              {
+                "$ref": "#/$defs/GgufExport"
+              }
+            ]
+          },
+          "title": "Exports",
+          "type": "array"
+        }
+      },
+      "title": "Output",
+      "type": "object"
+    },
+    "Precision": {
+      "enum": [
+        "fp32",
+        "fp16",
+        "bf16",
+        "fp8"
+      ],
+      "title": "Precision",
+      "type": "string"
+    },
+    "Preprocessing": {
+      "additionalProperties": false,
+      "properties": {
+        "max_seq_length": {
+          "default": 2048,
+          "description": "Maximum tokens per training sequence.",
+          "maximum": 10000000,
+          "minimum": 16,
+          "title": "Max Seq Length",
+          "type": "integer"
+        },
+        "truncation_side": {
+          "default": "right",
+          "description": "Which end of an over-long sequence is cut.",
+          "enum": [
+            "left",
+            "right"
+          ],
+          "title": "Truncation Side",
+          "type": "string"
+        },
+        "packing": {
+          "default": false,
+          "description": "Concatenate short samples into full-length sequences for throughput.",
+          "docs": "https://huggingface.co/docs/trl/main/en/sft_trainer#packing",
+          "title": "Packing",
+          "type": "boolean"
+        },
+        "deduplicate": {
+          "default": false,
+          "description": "Remove exact duplicate samples.",
+          "title": "Deduplicate",
+          "type": "boolean"
+        },
+        "shuffle_seed": {
+          "default": 42,
+          "description": "Seed for shuffling the training data.",
+          "minimum": 0,
+          "title": "Shuffle Seed",
+          "type": "integer"
+        },
+        "completion_only_loss": {
+          "default": false,
+          "description": "Compute loss only on completions or assistant turns, not on prompts.",
+          "title": "Completion Only Loss",
+          "type": "boolean"
+        },
+        "num_proc": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Worker processes for preprocessing. Defaults to CPU count.",
+          "title": "Num Proc"
+        }
+      },
+      "title": "Preprocessing",
+      "type": "object"
+    },
+    "Pretrain": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "pretrain",
+          "description": "Train a randomly initialized model.",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Pretrain",
+      "type": "object"
+    },
+    "Quantization": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/QuantizationMethod",
+          "default": "none",
+          "description": "Backend used to quantize base weights at load time. QLoRA uses bitsandbytes.",
+          "docs": "https://huggingface.co/docs/transformers/main/en/quantization/bitsandbytes"
+        },
+        "bits": {
+          "default": 4,
+          "description": "Bit width of quantized weights.",
+          "enum": [
+            4,
+            8
+          ],
+          "title": "Bits",
+          "type": "integer"
+        },
+        "quant_type": {
+          "default": "nf4",
+          "description": "4-bit data type. NF4 is recommended for normally distributed weights.",
+          "enum": [
+            "nf4",
+            "fp4"
+          ],
+          "title": "Quant Type",
+          "type": "string"
+        },
+        "double_quant": {
+          "default": true,
+          "description": "Quantize the quantization constants to save more memory.",
+          "title": "Double Quant",
+          "type": "boolean"
+        },
+        "compute_dtype": {
+          "$ref": "#/$defs/DType",
+          "default": "bfloat16",
+          "description": "Data type used for matrix multiplications on quantized weights."
+        }
+      },
+      "title": "Quantization",
+      "type": "object"
+    },
+    "QuantizationMethod": {
+      "enum": [
+        "none",
+        "bitsandbytes"
+      ],
+      "title": "QuantizationMethod",
+      "type": "string"
+    },
+    "Resources": {
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "default": "local",
+          "description": "Registered compute target name.",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$",
+          "title": "Target",
+          "type": "string"
+        },
+        "nodes": {
+          "default": 1,
+          "description": "Number of machines.",
+          "minimum": 1,
+          "title": "Nodes",
+          "type": "integer"
+        },
+        "gpus_per_node": {
+          "default": 1,
+          "description": "GPUs per machine. 0 trains on CPU.",
+          "minimum": 0,
+          "title": "Gpus Per Node",
+          "type": "integer"
+        },
+        "distribution": {
+          "$ref": "#/$defs/Distribution",
+          "default": "auto",
+          "description": "Multi-GPU strategy. auto picks DDP for multiple GPUs."
+        },
+        "fsdp": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fsdp"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "FSDP settings when distribution is fsdp."
+        },
+        "deepspeed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeepSpeed"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "DeepSpeed settings when distribution is deepspeed."
+        },
+        "scheduler": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Scheduler"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Batch scheduler settings."
+        },
+        "environment": {
+          "default": {
+            "type": "managed"
+          },
+          "description": "Software environment for the run.",
+          "discriminator": {
+            "mapping": {
+              "container": "#/$defs/ContainerEnvironment",
+              "existing": "#/$defs/ExistingEnvironment",
+              "managed": "#/$defs/ManagedEnvironment"
+            },
+            "propertyName": "type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ManagedEnvironment"
+            },
+            {
+              "$ref": "#/$defs/ExistingEnvironment"
+            },
+            {
+              "$ref": "#/$defs/ContainerEnvironment"
+            }
+          ],
+          "title": "Environment"
+        }
+      },
+      "title": "Resources",
+      "type": "object"
+    },
+    "Scheduler": {
+      "additionalProperties": false,
+      "properties": {
+        "partition": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Partition or queue.",
+          "docs": "https://slurm.schedmd.com/sbatch.html",
+          "title": "Partition"
+        },
+        "account": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Allocation account to charge.",
+          "title": "Account"
+        },
+        "qos": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Quality of service.",
+          "title": "Qos"
+        },
+        "time_limit": {
+          "anyOf": [
+            {
+              "pattern": "^(\\d+-)?\\d{1,3}:\\d{2}:\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Wall-clock limit as [days-]hours:minutes:seconds.",
+          "title": "Time Limit"
+        },
+        "modules": {
+          "default": [],
+          "description": "Environment modules to load before launch.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Modules",
+          "type": "array"
+        },
+        "extra_directives": {
+          "default": [],
+          "description": "Additional scheduler directives, e.g. --exclusive.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Extra Directives",
+          "type": "array"
+        }
+      },
+      "title": "Scheduler",
+      "type": "object"
+    },
+    "Sft": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "sft",
+          "description": "Supervised fine-tuning.",
+          "docs": "https://huggingface.co/docs/trl/main/en/sft_trainer",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Sft",
+      "type": "object"
+    },
+    "Simpo": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "simpo",
+          "description": "Simple Preference Optimization; reference-free.",
+          "docs": "https://huggingface.co/docs/trl/main/en/cpo_trainer",
+          "title": "Type",
+          "type": "string"
+        },
+        "beta": {
+          "default": 2.0,
+          "description": "Reward scaling factor.",
+          "exclusiveMinimum": 0,
+          "title": "Beta",
+          "type": "number"
+        },
+        "gamma_beta_ratio": {
+          "default": 0.5,
+          "description": "Target reward margin over beta.",
+          "minimum": 0,
+          "title": "Gamma Beta Ratio",
+          "type": "number"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "Simpo",
+      "type": "object"
+    },
+    "Tokenizer": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Tokenizer location. Defaults to the model's own tokenizer.",
+          "title": "Path"
+        },
+        "chat_template": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Jinja chat template, inline or as a file path. Defaults to the model's.",
+          "docs": "https://huggingface.co/docs/transformers/main/en/chat_templating",
+          "title": "Chat Template"
+        },
+        "pad_token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Padding token. Defaults to the tokenizer's, or EOS if it has none.",
+          "title": "Pad Token"
+        }
+      },
+      "title": "Tokenizer",
+      "type": "object"
+    },
+    "Tracking": {
+      "additionalProperties": false,
+      "properties": {
+        "log_every": {
+          "default": 10,
+          "description": "Optimizer steps between metric logs.",
+          "minimum": 1,
+          "title": "Log Every",
+          "type": "integer"
+        },
+        "tensorboard": {
+          "default": false,
+          "description": "Write TensorBoard logs.",
+          "title": "Tensorboard",
+          "type": "boolean"
+        },
+        "mlflow": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MlflowTracking"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Log to MLflow."
+        },
+        "wandb": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WandbTracking"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Log to Weights & Biases."
+        }
+      },
+      "title": "Tracking",
+      "type": "object"
+    },
+    "Training": {
+      "additionalProperties": false,
+      "properties": {
+        "objective": {
+          "default": {
+            "type": "sft"
+          },
+          "description": "Training objective.",
+          "discriminator": {
+            "mapping": {
+              "continued_pretrain": "#/$defs/ContinuedPretrain",
+              "dpo": "#/$defs/Dpo",
+              "kto": "#/$defs/Kto",
+              "orpo": "#/$defs/Orpo",
+              "pretrain": "#/$defs/Pretrain",
+              "sft": "#/$defs/Sft",
+              "simpo": "#/$defs/Simpo"
+            },
+            "propertyName": "type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Pretrain"
+            },
+            {
+              "$ref": "#/$defs/ContinuedPretrain"
+            },
+            {
+              "$ref": "#/$defs/Sft"
+            },
+            {
+              "$ref": "#/$defs/Dpo"
+            },
+            {
+              "$ref": "#/$defs/Orpo"
+            },
+            {
+              "$ref": "#/$defs/Kto"
+            },
+            {
+              "$ref": "#/$defs/Simpo"
+            }
+          ],
+          "title": "Objective"
+        },
+        "adapter": {
+          "$ref": "#/$defs/Adapter",
+          "description": "Adapter configuration."
+        },
+        "hyperparameters": {
+          "$ref": "#/$defs/Hyperparameters",
+          "description": "Optimization hyperparameters."
+        },
+        "precision": {
+          "$ref": "#/$defs/Precision",
+          "default": "bf16",
+          "description": "Mixed-precision mode.",
+          "docs": "https://huggingface.co/docs/transformers/main_classes/trainer#transformers.TrainingArguments"
+        },
+        "memory": {
+          "$ref": "#/$defs/Memory",
+          "description": "Memory-saving techniques."
+        }
+      },
+      "title": "Training",
+      "type": "object"
+    },
+    "ValidationSplit": {
+      "additionalProperties": false,
+      "properties": {
+        "split_ratio": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 1,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Fraction of training data held out for validation.",
+          "title": "Split Ratio"
+        },
+        "sources": {
+          "default": [],
+          "description": "Separate validation datasets.",
+          "items": {
+            "$ref": "#/$defs/DatasetSource"
+          },
+          "title": "Sources",
+          "type": "array"
+        }
+      },
+      "title": "ValidationSplit",
+      "type": "object"
+    },
+    "WandbTracking": {
+      "additionalProperties": false,
+      "properties": {
+        "project": {
+          "description": "Weights & Biases project.",
+          "minLength": 1,
+          "title": "Project",
+          "type": "string"
+        },
+        "entity": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Team or user.",
+          "title": "Entity"
+        },
+        "api_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Secret reference for the API key.",
+          "title": "Api Key"
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "title": "WandbTracking",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "const": "nebulith/v1",
+      "description": "Job spec format version.",
+      "title": "Apiversion",
+      "type": "string"
+    },
+    "kind": {
+      "const": "TrainingJob",
+      "description": "Document type.",
+      "title": "Kind",
+      "type": "string"
+    },
+    "metadata": {
+      "$ref": "#/$defs/Metadata",
+      "description": "Identification and labels."
+    },
+    "model": {
+      "description": "Base model to train.",
+      "discriminator": {
+        "mapping": {
+          "config": "#/$defs/ConfigModel",
+          "hf": "#/$defs/HubModel",
+          "local": "#/$defs/LocalModel"
+        },
+        "propertyName": "source"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/HubModel"
+        },
+        {
+          "$ref": "#/$defs/LocalModel"
+        },
+        {
+          "$ref": "#/$defs/ConfigModel"
+        }
+      ],
+      "title": "Model"
+    },
+    "tokenizer": {
+      "$ref": "#/$defs/Tokenizer",
+      "description": "Tokenizer overrides."
+    },
+    "data": {
+      "$ref": "#/$defs/DataConfig",
+      "description": "Training and validation data."
+    },
+    "training": {
+      "$ref": "#/$defs/Training",
+      "description": "How the model is trained."
+    },
+    "evaluation": {
+      "$ref": "#/$defs/Evaluation",
+      "description": "Evaluation schedule."
+    },
+    "checkpointing": {
+      "$ref": "#/$defs/Checkpointing",
+      "description": "Checkpoint schedule and retention."
+    },
+    "early_stopping": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EarlyStopping"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Stop when a metric stops improving."
+    },
+    "resources": {
+      "$ref": "#/$defs/Resources",
+      "description": "Where and how it runs."
+    },
+    "output": {
+      "$ref": "#/$defs/Output",
+      "description": "Output location and exports."
+    },
+    "tracking": {
+      "$ref": "#/$defs/Tracking",
+      "description": "Experiment tracking."
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "model",
+    "data"
+  ],
+  "title": "TrainingJob",
+  "type": "object"
+}

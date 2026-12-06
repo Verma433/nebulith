@@ -1,0 +1,62 @@
+apiVersion: nebulith/v1
+kind: TrainingJob
+
+metadata:
+  name: research-assistant-dpo
+  project: lab-alignment
+  tags: [dpo, fsdp, slurm]
+
+model:
+  source: local
+  path: /shared/models/llama-3.1-70b-instruct
+  dtype: bfloat16
+  attn_implementation: flash_attention_2
+
+data:
+  schema: preference
+  train:
+    - path: /shared/datasets/preferences/*.parquet
+      format: parquet
+  validation:
+    split_ratio: 0.02
+  preprocessing:
+    max_seq_length: 4096
+
+training:
+  objective:
+    type: dpo
+    beta: 0.1
+  adapter:
+    type: lora
+    r: 64
+    alpha: 128
+  hyperparameters:
+    epochs: 1
+    learning_rate: 5.0e-6
+    per_device_batch_size: 1
+    gradient_accumulation_steps: 8
+  precision: bf16
+
+evaluation:
+  strategy: steps
+  every: 100
+
+resources:
+  target: lab-cluster
+  nodes: 2
+  gpus_per_node: 4
+  distribution: fsdp
+  fsdp:
+    sharding: full_shard
+  scheduler:
+    partition: gpu-a100
+    account: proj-1234
+    time_limit: "24:00:00"
+    modules: [cuda/12.4]
+  environment:
+    type: container
+    image: /shared/images/nebulith-engine-cu124.sif
+
+output:
+  exports:
+    - type: adapter

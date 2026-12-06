@@ -1,0 +1,52 @@
+apiVersion: nebulith/v1
+kind: TrainingJob
+
+metadata:
+  name: tiny-llama-pretrain
+  tags: [pretrain, cpu, smoke-test]
+
+model:
+  source: config
+  dtype: float32
+  attn_implementation: sdpa
+  config:
+    model_type: llama
+    hidden_size: 64
+    intermediate_size: 172
+    num_hidden_layers: 2
+    num_attention_heads: 4
+    num_key_value_heads: 2
+    vocab_size: 50257
+    max_position_embeddings: 256
+    tie_word_embeddings: true
+
+tokenizer:
+  path: openai-community/gpt2
+
+data:
+  schema: text
+  train:
+    - path: ../datasets/tiny-text.jsonl
+      format: jsonl
+  preprocessing:
+    max_seq_length: 128
+
+training:
+  objective: pretrain
+  adapter:
+    type: none
+  hyperparameters:
+    max_steps: 20
+    learning_rate: 1.0e-3
+    per_device_batch_size: 4
+    optimizer: adamw_torch
+  precision: fp32
+  memory:
+    gradient_checkpointing: false
+
+resources:
+  target: local
+  gpus_per_node: 0
+
+tracking:
+  log_every: 1
