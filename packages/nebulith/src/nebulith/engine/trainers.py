@@ -1,25 +1,52 @@
 # pyright: reportPrivateImportUsage=false
 import inspect
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from datasets import Dataset
-from transformers import PreTrainedTokenizerBase, Trainer, TrainerCallback
-from trl import DPOConfig, DPOTrainer, KTOConfig, KTOTrainer, SFTConfig, SFTTrainer
+from transformers import (
+    DataCollatorForSeq2Seq,
+    PreTrainedTokenizerBase,
+    ProcessorMixin,
+    Seq2SeqTrainer,
+    Seq2SeqTrainingArguments,
+    Trainer,
+    TrainerCallback,
+)
+from trl import (
+    DPOConfig,
+    DPOTrainer,
+    GRPOConfig,
+    GRPOTrainer,
+    KTOConfig,
+    KTOTrainer,
+    RewardConfig,
+    RewardTrainer,
+    RLOOConfig,
+    RLOOTrainer,
+    SFTConfig,
+    SFTTrainer,
+)
 
+from nebulith.engine.data import AnyDataset, column_names
 from nebulith.engine.errors import UnsupportedFeatureError
-from nebulith.engine.models import TrainableModel
+from nebulith.engine.models import TrainableModel, load_reward_model
+from nebulith.engine.rewards import reward_functions, reward_weights
+from nebulith.engine.trackers import reporters
 from nebulith.spec.checkpointing import CheckpointStrategy
 from nebulith.spec.data import DataSchema
 from nebulith.spec.job import TrainingJob
+from nebulith.spec.model import ModelArchitecture
 from nebulith.spec.resources import DeepSpeed, Distribution, Fsdp
 from nebulith.spec.training import (
     ContinuedPretrain,
     Dpo,
+    Grpo,
     Kto,
     Orpo,
     Precision,
     Pretrain,
+    RewardModeling,
+    Rloo,
     Sft,
     Simpo,
 )
@@ -29,21 +56,75 @@ def build_trainer(
     job: TrainingJob,
     model: TrainableModel,
     tokenizer: PreTrainedTokenizerBase,
-    train: Dataset,
-    evaluation: Dataset | None,
+    train: AnyDataset,
+    evaluation: AnyDataset | None,
+    *,
+    output_dir: Path,
+    callbacks: list[TrainerCallback],
+    processor: ProcessorMixin | None = None,
+) -> Trainer:
+    if job.model.architecture is ModelArchitecture.SEQ2SEQ:
+        return _seq2seq_trainer(
+            job, model, tokenizer, train, evaluation, output_dir=output_dir, callbacks=callbacks
+        )
+    config_cls, trainer_cls, specific = _objective(job)
+    arguments = training_arguments(job, output_dir) | specific
+    config = config_cls(**_accepted(config_cls, arguments))
+    extra: dict[str, Any] = {}
+    if isinstance(job.training.objective, Grpo | Rloo):
+        extra = _rewards(job, job.training.objective)
+    return trainer_cls(
+        model=model,
+        args=config,
+        train_dataset=cast("Any", train),
+        eval_dataset=cast("Any", evaluation),
+        processing_class=processor or tokenizer,
+        callbacks=callbacks,
+        **extra,
+    )
+
+
+def tokenize_pairs(
+    dataset: AnyDataset, tokenizer: PreTrainedTokenizerBase, max_length: int
+) -> AnyDataset:
+    """Prompt as the encoder input and completion as the decoder labels."""
+
+    def encode(row: dict[str, Any]) -> dict[str, Any]:
+        inputs = tokenizer(str(row["prompt"]), max_length=max_length, truncation=True)
+        labels = tokenizer(
+            text_target=str(row["completion"]), max_length=max_length, truncation=True
+        )
+        return {
+            "input_ids": inputs["input_ids"],
+            "attention_mask": inputs["attention_mask"],
+            "labels": labels["input_ids"],
+        }
+
+    return dataset.map(encode, remove_columns=column_names(dataset))
+
+
+def _seq2seq_trainer(
+    job: TrainingJob,
+    model: TrainableModel,
+    tokenizer: PreTrainedTokenizerBase,
+    train: AnyDataset,
+    evaluation: AnyDataset | None,
     *,
     output_dir: Path,
     callbacks: list[TrainerCallback],
 ) -> Trainer:
-    config_cls, trainer_cls, specific = _objective(job)
-    arguments = training_arguments(job, output_dir) | specific
-    config = config_cls(**_accepted(config_cls, arguments))
-    return trainer_cls(
-        model=model,
-        args=config,
-        train_dataset=train,
-        eval_dataset=evaluation,
+    max_length = job.data.preprocessing.max_seq_length
+    arguments = training_arguments(job, output_dir) | {"predict_with_generate": False}
+    return Seq2SeqTrainer(
+        model=cast("Any", model),
+        args=Seq2SeqTrainingArguments(**_accepted(Seq2SeqTrainingArguments, arguments)),
+        train_dataset=cast("Any", tokenize_pairs(train, tokenizer, max_length)),
+        eval_dataset=cast(
+            "Any",
+            None if evaluation is None else tokenize_pairs(evaluation, tokenizer, max_length),
+        ),
         processing_class=tokenizer,
+        data_collator=DataCollatorForSeq2Seq(tokenizer, model=cast("Any", model)),
         callbacks=callbacks,
     )
 
@@ -71,6 +152,7 @@ def training_arguments(job: TrainingJob, output_dir: Path) -> dict[str, Any]:
         "gradient_accumulation_steps": hp.gradient_accumulation_steps,
         "max_grad_norm": hp.max_grad_norm,
         "seed": hp.seed,
+        "full_determinism": hp.full_determinism,
         "data_seed": job.data.preprocessing.shuffle_seed,
         "bf16": training.precision is Precision.BF16,
         "fp16": training.precision is Precision.FP16,
@@ -85,7 +167,7 @@ def training_arguments(job: TrainingJob, output_dir: Path) -> dict[str, Any]:
         "save_total_limit": checkpointing.keep_last,
         "logging_steps": job.tracking.log_every,
         "logging_first_step": True,
-        "report_to": _reporters(job),
+        "report_to": reporters(job),
         "include_num_input_tokens_seen": True,
         "disable_tqdm": True,
         "dataloader_num_workers": 0,
@@ -150,6 +232,49 @@ def _objective(job: TrainingJob) -> tuple[type[Any], type[Trainer], dict[str, An
                     "max_length": max_length,
                 },
             )
+        case RewardModeling(center_rewards_coefficient=coefficient):
+            return (
+                RewardConfig,
+                RewardTrainer,
+                {"max_length": max_length, "center_rewards_coefficient": coefficient},
+            )
+        case Grpo() | Rloo() as objective:
+            return _reinforcement(job, objective)
+
+
+def _rewards(job: TrainingJob, objective: Grpo | Rloo) -> dict[str, Any]:
+    functions: list[Any] = []
+    processing: list[PreTrainedTokenizerBase | None] = []
+    for index, reward in enumerate(reward_functions(objective.rewards)):
+        if isinstance(reward, str):
+            model, tokenizer = load_reward_model(job, reward, f"{index}_model")
+            functions.append(model)
+            processing.append(tokenizer)
+        else:
+            functions.append(reward)
+            processing.append(None)
+    return {"reward_funcs": functions, "reward_processing_classes": processing}
+
+
+def _reinforcement(
+    job: TrainingJob, objective: Grpo | Rloo
+) -> tuple[type[Any], type[Trainer], dict[str, Any]]:
+    hp = job.training.hyperparameters
+    specific: dict[str, Any] = {
+        "num_generations": objective.num_generations,
+        "max_completion_length": objective.max_completion_length,
+        "temperature": objective.temperature,
+        "top_p": objective.top_p,
+        "beta": objective.beta,
+        "epsilon": objective.epsilon,
+        "num_iterations": objective.num_iterations,
+        "reward_weights": reward_weights(objective.rewards),
+        "per_device_eval_batch_size": hp.per_device_batch_size * hp.gradient_accumulation_steps,
+    }
+    if isinstance(objective, Grpo):
+        specific |= {"loss_type": objective.loss_type, "scale_rewards": objective.scale_rewards}
+        return GRPOConfig, GRPOTrainer, specific
+    return RLOOConfig, RLOOTrainer, specific
 
 
 def _distribution(job: TrainingJob) -> dict[str, Any]:
@@ -158,11 +283,13 @@ def _distribution(job: TrainingJob) -> dict[str, Any]:
         case Distribution.FSDP:
             fsdp = resources.fsdp or Fsdp()
             options = [fsdp.sharding.value, "auto_wrap", *(["offload"] if fsdp.cpu_offload else [])]
-            config = (
+            config: dict[str, Any] = (
                 {"min_num_params": 100_000_000}
                 if fsdp.auto_wrap == "size"
                 else {"auto_wrap_policy": "TRANSFORMER_BASED_WRAP"}
             )
+            sharded = job.checkpointing.sharded is not False
+            config["state_dict_type"] = "SHARDED_STATE_DICT" if sharded else "FULL_STATE_DICT"
             return {"fsdp": " ".join(options), "fsdp_config": config}
         case Distribution.DEEPSPEED:
             return {"deepspeed": _deepspeed_config(resources.deepspeed or DeepSpeed())}
@@ -186,16 +313,6 @@ def _deepspeed_config(settings: DeepSpeed) -> dict[str, Any]:
         "gradient_accumulation_steps": "auto",
         "gradient_clipping": "auto",
     }
-
-
-def _reporters(job: TrainingJob) -> list[str]:
-    tracking = job.tracking
-    reporters = ["tensorboard"] if tracking.tensorboard else []
-    if tracking.mlflow is not None:
-        reporters.append("mlflow")
-    if tracking.wandb is not None:
-        reporters.append("wandb")
-    return reporters or ["none"]
 
 
 def _accepted(config_cls: type[Any], arguments: dict[str, Any]) -> dict[str, Any]:

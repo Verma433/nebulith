@@ -1,0 +1,144 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "nebulith.fullname" . }}
+  labels:
+    {{- include "nebulith.labels" . | nindent 4 }}
+spec:
+  # The run queue and target connections live in the process, so exactly one replica runs.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "nebulith.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/auth: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "nebulith.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "nebulith.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: nebulith
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - serve
+            - --host=0.0.0.0
+            - --port=8470
+            - --web-dir=/opt/nebulith/web
+            - --multi-user
+            - --session-idle-minutes={{ .Values.server.sessionIdleMinutes }}
+            - --session-hours={{ .Values.server.sessionHours }}
+            - --max-concurrent-runs={{ .Values.server.maxConcurrentRuns }}
+            {{- if .Values.server.forwardedAllowIps }}
+            - --forwarded-allow-ips={{ .Values.server.forwardedAllowIps }}
+            {{- end }}
+            {{- if .Values.auth.config }}
+            - --auth-config=/etc/nebulith/auth.yaml
+            {{- end }}
+            {{- range .Values.server.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+          env:
+            - name: NEBULITH_HOME
+              value: /data
+            {{- if or .Values.database.url .Values.database.existingSecret }}
+            - name: NEBULITH_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "nebulith.databaseSecret" . }}
+                  key: {{ .Values.database.existingSecretKey }}
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8470
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /api/v1/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.auth.config }}
+            - name: auth
+              mountPath: /etc/nebulith/auth.yaml
+              subPath: auth.yaml
+              readOnly: true
+            {{- end }}
+            {{- if .Values.extraFiles.existingSecret }}
+            - name: files
+              mountPath: /etc/nebulith/files
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "nebulith.claimName" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.auth.config }}
+        - name: auth
+          configMap:
+            name: {{ include "nebulith.fullname" . }}-auth
+        {{- end }}
+        {{- if .Values.extraFiles.existingSecret }}
+        - name: files
+          secret:
+            secretName: {{ .Values.extraFiles.existingSecret }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

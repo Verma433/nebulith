@@ -32,6 +32,18 @@ class AdviceItem(_Report):
     changes: dict[str, Any] = Field(default_factory=dict[str, Any])
 
 
+class ThroughputReport(_Report):
+    tokens_per_second: float
+    seconds_per_step: float
+    steps: int | None
+    seconds: float | None
+    peak_tflops: float
+    utilization: float
+    basis: str
+    upper_bound: bool
+
+
 class EstimateReport(_Report):
     estimate: MemoryBreakdown
     advice: list[AdviceItem]
+    throughput: ThroughputReport | None = None

@@ -1,0 +1,4 @@
+{"messages": [{"role": "user", "content": "What is in the picture?"}, {"role": "assistant", "content": "A red square."}], "images": ["images/red-square.png"]}
+{"messages": [{"role": "user", "content": "What is in the picture?"}, {"role": "assistant", "content": "A green circle."}], "images": ["images/green-circle.png"]}
+{"messages": [{"role": "user", "content": "What is in the picture?"}, {"role": "assistant", "content": "A blue square."}], "images": ["images/blue-square.png"]}
+{"messages": [{"role": "user", "content": "What is in the picture?"}, {"role": "assistant", "content": "A yellow circle."}], "images": ["images/yellow-circle.png"]}

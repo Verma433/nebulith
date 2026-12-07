@@ -1,7 +1,20 @@
-import { createContext, useContext } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import type { Issue, Spec } from "@/lib/api/types";
 import type { Path } from "@/lib/spec/paths";
-import type { JsonSchema } from "@/lib/spec/schema";
+import type { Browse, JsonSchema } from "@/lib/spec/schema";
+
+export interface BrowseRequest {
+  kind: Browse;
+  value: string | undefined;
+  onPick: (path: string) => void;
+}
+
+export interface FormExtensions {
+  browse?: (request: BrowseRequest) => void;
+  itemActions?: (path: Path) => ReactNode;
+  after?: (path: Path) => ReactNode;
+  sectionEnd?: (section: string) => ReactNode;
+}
 
 export interface FormContextValue {
   root: JsonSchema;
@@ -9,6 +22,7 @@ export interface FormContextValue {
   issues: ReadonlyMap<string, Issue[]>;
   set: (path: Path, value: unknown) => void;
   unset: (path: Path, floor: number) => void;
+  extensions?: FormExtensions;
 }
 
 export const FormContext = createContext<FormContextValue | null>(null);

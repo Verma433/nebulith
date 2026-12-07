@@ -3,6 +3,7 @@ import os
 import secrets
 from collections.abc import Generator
 from contextlib import contextmanager
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated
 
@@ -12,16 +13,25 @@ from rich.console import Console
 from nebulith import __version__
 from nebulith.agent.launchers import RUNNER_MODULE, LaunchError, LocalLauncher, LocalRun
 from nebulith.cli import render
+from nebulith.cli.data import data_app
+from nebulith.cli.engine import engine_app
+from nebulith.cli.model_server import serve_model
+from nebulith.cli.sweep import sweep_app
+from nebulith.cli.users import users_app
 from nebulith.common.locks import LockHeldError
+from nebulith.common.runs import LATEST_CHECKPOINT
 from nebulith.events import EventType
 from nebulith.hardware import (
     ProfileError,
     advise,
     estimate_memory,
     estimate_report,
+    estimate_throughput,
     load_profile,
     probe,
 )
+from nebulith.plugins import check as check_plugins
+from nebulith.plugins import installed as installed_plugins
 from nebulith.spec import (
     SpecValidationError,
     TrainingJob,
@@ -38,6 +48,11 @@ app = typer.Typer(
     no_args_is_help=True,
     add_completion=False,
 )
+app.add_typer(engine_app)
+app.add_typer(data_app)
+app.add_typer(users_app)
+app.add_typer(sweep_app)
+app.command("serve-model")(serve_model)
 console = Console()
 errors = Console(stderr=True)
 
@@ -83,6 +98,16 @@ def validate(spec: SpecFile) -> None:
     if not result.ok:
         raise typer.Exit(1)
     console.print(f"[green]{spec} is valid.[/]", highlight=False)
+
+
+@app.command()
+def plugins(json_output: JsonFlag = False) -> None:
+    """List the plugins installed in this environment."""
+    found = installed_plugins()
+    if json_output:
+        typer.echo(json.dumps([asdict(info) for info in found], indent=2, default=str))
+    else:
+        render.plugins(console, found)
 
 
 @app.command()
@@ -132,10 +157,12 @@ def estimate(
         raise typer.Exit(2) from exc
 
     hardware = probe()
+    resolved = resolve_paths(job, spec.resolve().parent)
     if json_output:
-        typer.echo(estimate_report(job, profile, hardware).model_dump_json(indent=2))
+        typer.echo(estimate_report(resolved, profile, hardware).model_dump_json(indent=2))
         return
     render.estimate(console, estimate_memory(job, profile), profile)
+    render.throughput(console, estimate_throughput(resolved, profile, hardware))
     render.advice(console, advise(job, profile, hardware))
 
 
@@ -156,8 +183,15 @@ def run(
             highlight=False,
         )
         raise typer.Exit(2)
+    if job.resources.scheduler is not None:
+        errors.print(
+            "[bold red]error[/] scheduled runs go through the agent; add the cluster as a target",
+            highlight=False,
+        )
+        raise typer.Exit(2)
+    launcher = LocalLauncher(runs_dir)
     try:
-        local_run = LocalLauncher(runs_dir).submit(job)
+        local_run = launcher.submit(job)
     except LaunchError as exc:
         errors.print(f"[bold red]error[/] {exc}", highlight=False)
         raise typer.Exit(2) from exc
@@ -168,6 +202,9 @@ def run(
         console.print(f"Runner PID {local_run.process.pid}; logs in {directory.log_file}")
         return
     outcome = _follow(local_run)
+    while outcome is EventType.RUN_RESTARTING:
+        local_run = launcher.start(job, directory, resume_from=LATEST_CHECKPOINT)
+        outcome = _follow(local_run)
     if outcome is not EventType.RUN_FINISHED:
         console.print(f"Logs: {directory.log_file}", highlight=False)
         raise typer.Exit(1)
@@ -194,21 +231,102 @@ def serve(  # noqa: PLR0917
         list[str] | None,
         typer.Option("--allow-origin", help="Browser origin allowed to call the API (repeatable)."),
     ] = None,
+    max_concurrent_runs: Annotated[
+        int,
+        typer.Option(
+            "--max-concurrent-runs", min=1, max=64, help="Runs on this machine at once; more queue."
+        ),
+    ] = 1,
+    multi_user: Annotated[
+        bool,
+        typer.Option(
+            "--multi-user",
+            envvar="NEBULITH_MULTI_USER",
+            help="Require accounts; see nebulith users. Needs HTTPS or localhost.",
+        ),
+    ] = False,
+    auth_config: Annotated[
+        Path | None,
+        typer.Option(
+            "--auth-config",
+            envvar="NEBULITH_AUTH_CONFIG",
+            exists=True,
+            dir_okay=False,
+            help="YAML file with single sign-on providers (OIDC, SAML, LDAP). Needs --multi-user.",
+        ),
+    ] = None,
+    forwarded_allow_ips: Annotated[
+        str | None,
+        typer.Option(
+            "--forwarded-allow-ips",
+            envvar="NEBULITH_FORWARDED_ALLOW_IPS",
+            help="Proxy addresses whose X-Forwarded-* headers are trusted, comma-separated.",
+        ),
+    ] = None,
+    database_url: Annotated[
+        str | None,
+        typer.Option(
+            "--database-url",
+            envvar="NEBULITH_DATABASE_URL",
+            help="SQLAlchemy URL of the database. Default: SQLite in the data folder.",
+        ),
+    ] = None,
+    session_idle_minutes: Annotated[
+        int,
+        typer.Option(
+            "--session-idle-minutes", min=1, max=1440, help="Sign out after this long idle."
+        ),
+    ] = 30,
+    session_hours: Annotated[
+        int, typer.Option("--session-hours", min=1, max=720, help="Sign out after this long.")
+    ] = 12,
+    password_blocklist: Annotated[
+        Path | None,
+        typer.Option(
+            "--password-blocklist",
+            exists=True,
+            dir_okay=False,
+            help="Passwords to refuse, one per line, added to the built-in list.",
+        ),
+    ] = None,
     ready_file: ReadyFile = None,
     parent_pid: Annotated[int | None, typer.Option("--parent-pid", hidden=True)] = None,
 ) -> None:
     """Run the control plane API with an agent for this machine."""
     with _extra("server"):
+        from nebulith.server.notifications import SmtpSettings  # noqa: PLC0415
         from nebulith.server.service import serve as serve_control_plane  # noqa: PLC0415
         from nebulith.server.settings import TOKEN_ENV, ServerSettings  # noqa: PLC0415
+        from nebulith.server.sso.config import load_auth_config  # noqa: PLC0415
 
-    token = os.environ.get(TOKEN_ENV) or _generated_token(TOKEN_ENV)
+    if auth_config is not None and not multi_user:
+        errors.print("--auth-config needs --multi-user.")
+        raise typer.Exit(2)
+    try:
+        auth = load_auth_config(auth_config) if auth_config else None
+    except (OSError, ValueError) as exc:
+        errors.print(f"{auth_config}: {exc}", highlight=False)
+        raise typer.Exit(2) from exc
+    try:
+        smtp = SmtpSettings.from_env(os.environ)
+    except ValueError as exc:
+        errors.print(f"SMTP settings: {exc}", highlight=False)
+        raise typer.Exit(2) from exc
+    token = "" if multi_user else os.environ.get(TOKEN_ENV) or _generated_token(TOKEN_ENV)
     settings = ServerSettings.defaults(
         token,
         data_dir=data_dir,
         runs_root=runs_dir,
+        database_url=database_url,
         web_dir=web_dir,
         allowed_origins=tuple(allow_origin or ()),
+        max_concurrent_runs=max_concurrent_runs,
+        multi_user=multi_user,
+        session_idle_minutes=session_idle_minutes,
+        session_hours=session_hours,
+        password_blocklist=password_blocklist,
+        auth=auth,
+        smtp=smtp,
     )
 
     def started(url: str) -> None:
@@ -222,6 +340,7 @@ def serve(  # noqa: PLR0917
         ready_file=ready_file,
         parent_pid=parent_pid,
         started=started,
+        forwarded_allow_ips=forwarded_allow_ips,
     )
 
 
@@ -279,7 +398,8 @@ def _follow(local_run: LocalRun) -> EventType:
     try:
         for event in local_run.follow():
             renderer(event)
-            outcome = event.type if event.terminal else outcome
+            if event.terminal or event.type is EventType.RUN_RESTARTING:
+                outcome = event.type
     except KeyboardInterrupt:
         console.print("Cancelling...")
         local_run.cancel()
@@ -294,7 +414,10 @@ def _validate_file(path: Path) -> ValidationResult:
         data = read_yaml(path.read_text(encoding="utf-8"))
     except SpecValidationError as exc:
         return ValidationResult(None, exc.issues)
-    return validate_spec(data)
+    result = validate_spec(data)
+    if result.job is None:
+        return result
+    return ValidationResult(result.job, (*result.issues, *check_plugins(result.job)))
 
 
 def _require_valid(path: Path) -> TrainingJob:

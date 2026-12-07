@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import type { Spec } from "@/lib/api/types";
+import type { RunParent, Spec } from "@/lib/api/types";
 import { type Path, setAt, unsetAt } from "@/lib/spec/paths";
 import { STARTER } from "./templates";
 
@@ -11,15 +11,18 @@ export const ADVANCED_SECTIONS = [
   "early_stopping",
   "output",
   "tracking",
+  "notifications",
 ];
 
 interface DraftState {
   spec: Spec;
   target: string;
+  origin: RunParent | null;
   collapsed: string[];
   set: (path: Path, value: unknown) => void;
   unset: (path: Path, floor?: number) => void;
-  replace: (spec: Spec) => void;
+  replace: (spec: Spec, origin?: RunParent | null, target?: string) => void;
+  unlink: () => void;
   setTarget: (target: string) => void;
   toggle: (section: string) => void;
   reveal: (section: string) => void;
@@ -30,10 +33,17 @@ export const useDraft = create<DraftState>()(
     (set) => ({
       spec: structuredClone(STARTER.spec),
       target: "local",
+      origin: null,
       collapsed: ADVANCED_SECTIONS,
       set: (path, value) => set((state) => ({ spec: setAt(state.spec, path, value) })),
       unset: (path, floor = 0) => set((state) => ({ spec: unsetAt(state.spec, path, floor) })),
-      replace: (spec) => set({ spec: structuredClone(spec) }),
+      replace: (spec, origin = null, target) =>
+        set((state) => ({
+          spec: structuredClone(spec),
+          origin,
+          target: target ?? state.target,
+        })),
+      unlink: () => set({ origin: null }),
       setTarget: (target) => set({ target }),
       toggle: (section) =>
         set((state) => ({

@@ -14,6 +14,7 @@ from nebulith.spec import (
     validate_spec,
 )
 from nebulith.spec.model import HubModel
+from nebulith.spec.resources import KubernetesScheduler, PbsScheduler, SlurmScheduler
 from nebulith.spec.secrets import secret_name
 from nebulith.spec.training import AdapterType, Dpo, Sft
 
@@ -130,3 +131,28 @@ def test_dump_puts_discriminators_first(job: TrainingJob) -> None:
     model_section = dumps_spec(job, exclude_defaults=True).split("model:\n", 1)[1]
 
     assert model_section.lstrip().startswith("source: hf")
+
+
+@pytest.mark.parametrize(
+    ("scheduler", "kind"),
+    [
+        ({"partition": "gpu"}, SlurmScheduler),
+        ({"type": "slurm"}, SlurmScheduler),
+        ({"type": "pbs", "queue": "gpu"}, PbsScheduler),
+        ({"type": "kubernetes", "volumes": [{"claim": "c", "path": "/c"}]}, KubernetesScheduler),
+    ],
+)
+def test_schedulers_are_told_apart_by_type(
+    spec_data: dict[str, Any], scheduler: dict[str, Any], kind: type
+) -> None:
+    container = {"type": "container", "image": "trainer:1"}
+    resources = {"scheduler": scheduler, "environment": container}
+    parsed = parse_spec(spec_data | {"resources": resources})
+
+    assert isinstance(parsed.resources.scheduler, kind)
+    assert loads_spec(dumps_spec(parsed)) == parsed
+
+
+def test_an_unknown_scheduler_is_refused(spec_data: dict[str, Any]) -> None:
+    path, code = _single_error(spec_data | {"resources": {"scheduler": {"type": "lsf"}}})
+    assert (path, code) == ("resources.scheduler", "union_tag_invalid")

@@ -59,3 +59,21 @@ class HardwareSnapshot(_Snapshot):
     @property
     def accelerator(self) -> Accelerator:
         return self.gpus[0].accelerator if self.gpus else Accelerator.CPU
+
+
+class GpuSample(_Snapshot):
+    index: int
+    name: str
+    utilization: float | None = None
+    memory_used_bytes: int | None = None
+    memory_total_bytes: int | None = None
+    temperature: float | None = None
+    power_watts: float | None = None
+    power_limit_watts: float | None = None
+
+
+class SystemSample(_Snapshot):
+    gpus: list[GpuSample]
+    cpu_percent: float | None = None
+    memory_used_bytes: int | None = None
+    memory_total_bytes: int | None = None

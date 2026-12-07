@@ -10,6 +10,7 @@ const HEIGHT = 180;
 export interface ChartSeries {
   key: string;
   color: string;
+  label?: string;
 }
 
 export function MetricChart({
@@ -18,12 +19,14 @@ export function MetricChart({
   series,
   format,
   axis,
+  x = "step",
 }: {
   title: string;
   data: AlignedData;
   series: ChartSeries[];
   format: (value: number) => string;
   axis?: (value: number) => string;
+  x?: "step" | "time";
 }) {
   const container = useRef<HTMLDivElement>(null);
   const plot = useRef<uPlot | null>(null);
@@ -51,7 +54,7 @@ export function MetricChart({
       padding: [10, 12, 0, 0],
       legend: { show: false },
       cursor: { drag: { x: true, y: false, setScale: true }, points: { size: 7 } },
-      scales: { x: { time: false } },
+      scales: { x: { time: x === "time" } },
       axes: [
         { ...style, size: 30 },
         axis
@@ -59,7 +62,7 @@ export function MetricChart({
           : { ...style, size: 56 },
       ],
       series: [
-        { label: "step" },
+        { label: x },
         ...signature.split("|").map((key, index) => ({
           label: key,
           stroke: color(series[index]?.color ?? "--chart-1"),
@@ -95,7 +98,11 @@ export function MetricChart({
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 className="text-sm font-semibold">{title}</h3>
         <div className="tabular flex flex-wrap items-center gap-x-3 text-xs text-muted">
-          {cursor != null && <span className="text-faint">step {steps[index]}</span>}
+          {cursor != null && (
+            <span className="text-faint">
+              {x === "time" ? clock(steps[index]) : `step ${steps[index]}`}
+            </span>
+          )}
           {series.map((item, position) => {
             const column = data[position + 1] ?? [];
             const value = valueAt(column, index, cursor == null);
@@ -105,7 +112,9 @@ export function MetricChart({
                   className="size-2 rounded-full"
                   style={{ background: `var(${item.color})` }}
                 />
-                <span className="font-mono">{item.key}</span>
+                <span className={item.label ? undefined : "font-mono"}>
+                  {item.label ?? item.key}
+                </span>
                 <span className="font-medium text-fg">{value == null ? "—" : format(value)}</span>
               </span>
             );
@@ -115,6 +124,10 @@ export function MetricChart({
       <div ref={container} role="img" aria-label={`${title} chart`} />
     </Card>
   );
+}
+
+function clock(seconds: number | undefined): string {
+  return seconds == null ? "" : new Date(seconds * 1000).toLocaleTimeString();
 }
 
 function valueAt(column: (number | null)[], index: number, latest: boolean): number | null {

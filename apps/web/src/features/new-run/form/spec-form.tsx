@@ -5,7 +5,7 @@ import type { Issue, Spec } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import type { Path } from "@/lib/spec/paths";
 import { humanize, type JsonSchema, properties, resolve } from "@/lib/spec/schema";
-import { FormContext, type FormContextValue, groupIssues } from "./context";
+import { FormContext, type FormContextValue, type FormExtensions, groupIssues } from "./context";
 import { FieldNode } from "./field-node";
 
 const HIDDEN = new Set(["apiVersion", "kind"]);
@@ -22,6 +22,7 @@ export function SpecForm({
   onToggle,
   onSet,
   onUnset,
+  extensions,
 }: {
   schema: JsonSchema;
   spec: Spec;
@@ -30,11 +31,12 @@ export function SpecForm({
   onToggle: (section: string) => void;
   onSet: (path: Path, value: unknown) => void;
   onUnset: (path: Path, floor: number) => void;
+  extensions?: FormExtensions;
 }) {
   const grouped = useMemo(() => groupIssues(issues), [issues]);
   const context = useMemo<FormContextValue>(
-    () => ({ root: schema, spec, issues: grouped, set: onSet, unset: onUnset }),
-    [schema, spec, grouped, onSet, onUnset],
+    () => ({ root: schema, spec, issues: grouped, set: onSet, unset: onUnset, extensions }),
+    [schema, spec, grouped, onSet, onUnset, extensions],
   );
   const sections = properties(schema).filter((property) => !HIDDEN.has(property.key));
   const counts = useMemo(() => {
@@ -116,6 +118,7 @@ export function SpecForm({
                     required={property.required}
                     floor={0}
                   />
+                  {extensions?.sectionEnd?.(property.key)}
                 </div>
               )}
             </section>

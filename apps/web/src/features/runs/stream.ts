@@ -50,10 +50,10 @@ export class RunStream {
   private open(): void {
     const after = this.events.at(-1)?.seq ?? 0;
     const path = `/api/v1/runs/${encodeURIComponent(this.runId)}/events/stream?after_seq=${after}`;
-    const socket = new WebSocket(streamUrl(this.connection, path), [
-      SUBPROTOCOL,
-      `bearer.${this.connection.token}`,
-    ]);
+    const protocols = this.connection.token
+      ? [SUBPROTOCOL, `bearer.${this.connection.token}`]
+      : [SUBPROTOCOL];
+    const socket = new WebSocket(streamUrl(this.connection, path), protocols);
     this.socket = socket;
     socket.onopen = () => {
       this.attempts = 0;

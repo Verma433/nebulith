@@ -12,13 +12,15 @@ explicit = true
 
 [dependency-groups]
 dev = [
-    "nebulith[agent,engine,server]",
+    "nebulith[agent,engine,server,sso,postgres,benchmarks]",
     "import-linter>=2.1",
     "pyright>=1.1.390",
     "pytest>=8.3",
     "pytest-cov>=6.0",
     "ruff>=0.8",
+    "tensorboard>=2.18",
     "types-psutil>=6.1",
+    "pgserver>=0.1.4",
 ]
 
 [tool.ruff]
@@ -41,6 +43,7 @@ ban-relative-imports = "parents"
 
 [tool.pyright]
 include = ["packages/nebulith/src", "packages/nebulith/tests"]
+extraPaths = ["packages/nebulith/tests/support"]
 strict = [
     "packages/nebulith/src/nebulith/__init__.py",
     "packages/nebulith/src/nebulith/agent",
@@ -49,6 +52,7 @@ strict = [
     "packages/nebulith/src/nebulith/events",
     "packages/nebulith/src/nebulith/hardware",
     "packages/nebulith/src/nebulith/protocol",
+    "packages/nebulith/src/nebulith/provision",
     "packages/nebulith/src/nebulith/server",
     "packages/nebulith/src/nebulith/spec",
 ]
@@ -58,11 +62,14 @@ venv = ".venv"
 
 [tool.pytest.ini_options]
 testpaths = ["packages/nebulith/tests"]
+pythonpath = ["packages/nebulith/tests/support"]
 addopts = ["-ra", "--strict-markers", "--import-mode=importlib"]
+filterwarnings = ["ignore:(tagMap|typeMap) is deprecated:DeprecationWarning"]
 markers = [
     "gpu: requires an NVIDIA GPU; skipped when none is detected",
     "slow: longer-running CPU test",
     "remote: requires an SSH target set in NEBULITH_TEST_SSH_TARGET",
+    "postgres: runs against a PostgreSQL server started with pgserver",
 ]
 
 [tool.coverage.run]
@@ -78,8 +85,9 @@ type = "layers"
 layers = [
     "nebulith.cli",
     "nebulith.agent | nebulith.engine | nebulith.server",
-    "nebulith.hardware",
-    "nebulith.protocol",
+    "nebulith.inspection | nebulith.playground | nebulith.provision",
+    "nebulith.hardware | nebulith.plugins",
+    "nebulith.protocol | nebulith.data",
     "nebulith.spec | nebulith.events",
     "nebulith.common",
 ]
@@ -88,4 +96,12 @@ layers = [
 name = "Control plane reaches agents only over HTTP"
 type = "forbidden"
 source_modules = ["nebulith.server"]
-forbidden_modules = ["nebulith.agent", "nebulith.engine", "nebulith.hardware"]
+forbidden_modules = [
+    "nebulith.agent",
+    "nebulith.engine",
+    "nebulith.hardware",
+    "nebulith.inspection",
+    "nebulith.playground",
+    "nebulith.provision",
+    "nebulith.data",
+]

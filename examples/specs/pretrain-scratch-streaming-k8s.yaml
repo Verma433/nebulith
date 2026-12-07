@@ -1,0 +1,82 @@
+apiVersion: nebulith/v1
+kind: TrainingJob
+
+metadata:
+  name: small-llama-from-scratch
+  project: lab-pretraining
+  tags: [pretrain, streaming, kubernetes]
+
+model:
+  source: config
+  dtype: bfloat16
+  config:
+    model_type: llama
+    hidden_size: 1024
+    intermediate_size: 2816
+    num_hidden_layers: 16
+    num_attention_heads: 16
+    num_key_value_heads: 4
+    max_position_embeddings: 2048
+    tie_word_embeddings: true
+  overrides:
+    num_hidden_layers: 12
+
+tokenizer:
+  train:
+    algorithm: bpe
+    vocab_size: 32000
+    max_samples: 2000000
+    special_tokens: ["<|user|>", "<|assistant|>"]
+
+data:
+  schema: text
+  streaming: true
+  train:
+    - path: hf://datasets/example-org/web-corpus/data/train-{00000..00255}.parquet
+      format: parquet
+      weight: 4
+    - path: https://data.example.org/books/shard-{000..099}.jsonl.gz
+      format: jsonl
+  validation:
+    sources:
+      - path: /shared/datasets/heldout.jsonl
+        format: jsonl
+  preprocessing:
+    max_seq_length: 2048
+    packing: true
+
+training:
+  objective: pretrain
+  adapter:
+    type: none
+  hyperparameters:
+    max_steps: 100000
+    learning_rate: 3.0e-4
+    warmup_steps: 2000
+    per_device_batch_size: 16
+    gradient_accumulation_steps: 4
+  precision: bf16
+
+checkpointing:
+  every: 2000
+  auto_resume: true
+
+resources:
+  target: k8s-agent
+  nodes: 2
+  gpus_per_node: 8
+  scheduler:
+    type: kubernetes
+    namespace: ml
+    volumes:
+      - claim: nebulith-shared
+        path: /shared
+    memory: 512Gi
+    shm_size: 64Gi
+    tolerations:
+      - key: nvidia.com/gpu
+        effect: NoSchedule
+    time_limit: "3-00:00:00"
+  environment:
+    type: container
+    image: ghcr.io/example-org/nebulith-engine:cu124

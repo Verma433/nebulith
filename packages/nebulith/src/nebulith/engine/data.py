@@ -1,36 +1,77 @@
 import hashlib
+import itertools
 import json
-from collections.abc import Callable, Sequence
-from typing import Any
+from collections import Counter
+from collections.abc import Iterator, Sequence
+from pathlib import Path
+from typing import Any, Literal, cast, overload
 
-from datasets import Dataset, Value, interleave_datasets, load_dataset
+from datasets import (
+    Dataset,
+    Image,
+    IterableDataset,
+    Value,
+    interleave_datasets,
+    load_dataset,
+)
+from datasets import List as FeatureList
 
-from nebulith.engine.errors import DataError
-from nebulith.spec.data import SCHEMA_FIELDS, DataFormat, DataSchema, DatasetSource
+from nebulith.data import (
+    DataError,
+    Row,
+    document_rows,
+    instruction_row,
+    is_sharegpt,
+    normalize_messages,
+    plan_columns,
+    prompt_row,
+    split_last_turn,
+)
+from nebulith.data.pii import count_pii, redact_value
+from nebulith.data.sources import builder_arguments
+from nebulith.plugins import DataLoader, Group
+from nebulith.plugins import load as load_plugin
+from nebulith.spec.data import (
+    SCHEMA_FIELDS,
+    DataFormat,
+    DataSchema,
+    DatasetSource,
+    PiiAction,
+    PiiFilter,
+)
 from nebulith.spec.job import TrainingJob
 
-Row = dict[str, Any]
+SHUFFLE_BUFFER = 10_000
+PII_SCAN_ROWS = 10_000
+IMAGES = "images"
 
-FILE_BUILDERS = {
-    DataFormat.JSONL: "json",
-    DataFormat.JSON: "json",
-    DataFormat.CSV: "csv",
-    DataFormat.TSV: "csv",
-    DataFormat.PARQUET: "parquet",
-    DataFormat.ARROW: "arrow",
-    DataFormat.TEXT: "text",
-}
-OPTIONAL_FIELDS = frozenset({"input"})
+AnyDataset = Dataset | IterableDataset
 
 
-def load_splits(job: TrainingJob, *, conversational: bool) -> tuple[Dataset, Dataset | None]:
+def load_splits(
+    job: TrainingJob, *, conversational: bool, vision: bool = False
+) -> tuple[AnyDataset, AnyDataset | None]:
     data, preprocessing = job.data, job.data.preprocessing
     seed = preprocessing.shuffle_seed
 
-    def prepare(sources: Sequence[DatasetSource]) -> Dataset:
-        parts = [
+    pii = (
+        preprocessing.pii
+        if preprocessing.pii and preprocessing.pii.action is PiiAction.REDACT
+        else None
+    )
+
+    def read(source: DatasetSource) -> Any:
+        dataset: Any = read_source(source, data.dataset_schema, streaming=data.streaming)
+        if pii:
+            dataset = redact_pii(dataset, pii)
+        if IMAGES in column_names(dataset):
+            dataset = attach_images(dataset, source) if vision else dataset.remove_columns(IMAGES)
+        return dataset
+
+    def prepare(sources: Sequence[DatasetSource]) -> AnyDataset:
+        parts: list[AnyDataset] = [
             to_trainer_format(
-                read_source(source, data.dataset_schema),
+                read(source),
                 data.dataset_schema,
                 conversational=conversational,
                 completion_only=preprocessing.completion_only_loss,
@@ -40,11 +81,15 @@ def load_splits(job: TrainingJob, *, conversational: bool) -> tuple[Dataset, Dat
         return _mix(parts, [source.weight for source in sources], seed)
 
     train = prepare(data.train)
+    if isinstance(train, IterableDataset):
+        train = train.shuffle(seed=seed, buffer_size=SHUFFLE_BUFFER)
+        streamed = prepare(data.validation.sources) if data.validation.sources else None
+        return train, streamed
     if preprocessing.deduplicate:
         train = deduplicate(train)
     train = train.shuffle(seed=seed)
 
-    evaluation: Dataset | None = None
+    evaluation: AnyDataset | None = None
     if data.validation.sources:
         evaluation = prepare(data.validation.sources)
     elif data.validation.split_ratio is not None:
@@ -56,38 +101,108 @@ def load_splits(job: TrainingJob, *, conversational: bool) -> tuple[Dataset, Dat
     return train, evaluation
 
 
-def read_source(source: DatasetSource, schema: DataSchema) -> Dataset:
+@overload
+def read_source(
+    source: DatasetSource, schema: DataSchema, *, streaming: Literal[False] = False
+) -> Dataset: ...
+@overload
+def read_source(source: DatasetSource, schema: DataSchema, *, streaming: bool) -> AnyDataset: ...
+def read_source(
+    source: DatasetSource, schema: DataSchema, *, streaming: bool = False
+) -> AnyDataset:
     try:
         if source.format is DataFormat.HF:
-            loaded = load_dataset(source.path, source.subset, split=source.split)
-        elif source.format is DataFormat.TSV:
-            loaded = load_dataset("csv", data_files=source.path, split="train", delimiter="\t")
-        else:
             loaded = load_dataset(
-                FILE_BUILDERS[source.format], data_files=source.path, split="train"
+                source.path,
+                source.subset,
+                split=source.split,
+                revision=source.revision,
+                streaming=streaming,
             )
+        elif source.format is DataFormat.PLUGIN:
+            loaded = _plugin_source(source, streaming=streaming)
+        elif source.format is DataFormat.DOCUMENTS:
+            rows = [{"text": row["text"]} for row in document_rows(Path(source.path))]
+            loaded = Dataset.from_list(rows or [{"text": ""}]).filter(lambda row: bool(row["text"]))
+        else:
+            builder, arguments = builder_arguments(source)
+            loaded = load_dataset(builder, split="train", streaming=streaming, **arguments)
     except (FileNotFoundError, ValueError) as exc:
         raise DataError(f"cannot read {source.path}: {exc}") from exc
-    if not isinstance(loaded, Dataset):
+    if not isinstance(loaded, Dataset | IterableDataset):
         raise DataError(f"{source.path} did not load as a single split")
     return _apply_mapping(loaded, source, schema)
 
 
-def to_trainer_format(
-    dataset: Dataset, schema: DataSchema, *, conversational: bool, completion_only: bool
-) -> Dataset:
-    columns = dataset.column_names
+def to_trainer_format[D: (Dataset, IterableDataset)](
+    dataset: D, schema: DataSchema, *, conversational: bool, completion_only: bool
+) -> D:
+    columns = column_names(dataset)
+    first = _first_row(dataset)
+    if schema is DataSchema.CHAT and first is not None and is_sharegpt(first["messages"]):
+        dataset = dataset.map(lambda row: {"messages": normalize_messages(row["messages"])})
     match schema:
         case DataSchema.INSTRUCTION:
             return dataset.map(
-                _instruction_row(conversational=conversational), remove_columns=columns
+                instruction_row,
+                fn_kwargs={"conversational": conversational},
+                remove_columns=columns,
             )
         case DataSchema.CHAT if completion_only:
-            return dataset.map(_split_last_turn, remove_columns=columns)
+            kept = [column for column in columns if column != IMAGES]
+            return dataset.map(split_last_turn, remove_columns=kept)
         case DataSchema.UNPAIRED_PREFERENCE:
             return dataset.cast_column("label", Value("bool"))
+        case DataSchema.PROMPT if conversational:
+            return dataset.map(prompt_row)
         case _:
             return dataset
+
+
+def attach_images[D: (Dataset, IterableDataset)](dataset: D, source: DatasetSource) -> D:
+    """Load the images a row names, by path on the target, relative to the dataset's folder."""
+    feature = (dataset.features or {}).get(IMAGES)
+    if feature is not None and "Image" in repr(feature):
+        return dataset
+    base = _image_folder(source)
+
+    def resolve(row: Row) -> Row:
+        value = row[IMAGES]
+        names = [value] if isinstance(value, str) else list(value or [])
+        return {IMAGES: [_image_path(str(name), base, source.path) for name in names]}
+
+    return dataset.map(resolve).cast_column(IMAGES, FeatureList(Image()))
+
+
+def redact_pii[D: (Dataset, IterableDataset)](dataset: D, settings: PiiFilter) -> D:
+    kinds, placeholder = tuple(settings.kinds), settings.placeholder
+
+    def redact(row: Row) -> Row:
+        redacted, _found = redact_value(dict(row), kinds, placeholder)
+        return cast(Row, redacted)
+
+    return dataset.map(redact)
+
+
+def pii_summary(job: TrainingJob, settings: PiiFilter) -> dict[str, Any]:
+    """Personal data found in the first rows of the training data, before any redaction."""
+    rows = list(itertools.islice(training_rows(job), PII_SCAN_ROWS))
+    affected, totals = count_pii(rows, settings.kinds)
+    return {"rows_scanned": len(rows), "rows_affected": affected, "matches": dict(Counter(totals))}
+
+
+def training_rows(job: TrainingJob) -> Iterator[Row]:
+    """Raw training samples, read as a stream, for learning a tokenizer."""
+    for source in job.data.train:
+        for row in read_source(source, job.data.dataset_schema, streaming=True):
+            yield dict(row)
+
+
+def raw_rows(source: DatasetSource) -> Iterator[Row]:
+    """Samples of a file, glob or URL source as stored, read as a stream."""
+    builder, arguments = builder_arguments(source)
+    for row in load_dataset(builder, split="train", streaming=True, **arguments):
+        yield dict(row)
 
 
 def deduplicate(dataset: Dataset) -> Dataset:
@@ -103,57 +218,72 @@ def deduplicate(dataset: Dataset) -> Dataset:
     return dataset.filter(first_occurrence)
 
 
-def _apply_mapping(dataset: Dataset, source: DatasetSource, schema: DataSchema) -> Dataset:
-    available = set(dataset.column_names)
-    renames = {column: field for field, column in source.columns.items() if column != field}
-    unknown = sorted(set(renames) - available)
-    if unknown:
+def column_names(dataset: AnyDataset) -> list[str]:
+    if dataset.column_names is not None:
+        return list(dataset.column_names)
+    first = _first_row(dataset)
+    return list(first) if first is not None else []
+
+
+def _first_row(dataset: AnyDataset) -> Row | None:
+    if isinstance(dataset, Dataset):
+        return dict(dataset[0]) if len(dataset) else None
+    return next((dict(row) for row in dataset.take(1)), None)
+
+
+def _plugin_source(source: DatasetSource, *, streaming: bool) -> AnyDataset:
+    loader = load_plugin(Group.DATA_LOADERS, source.loader or "")
+    if not isinstance(loader, DataLoader):
+        raise DataError(f"{source.loader} is not a data loader plugin")
+    return loader.load(source, loader.parse_options(source.options), streaming=streaming)
+
+
+def _apply_mapping(dataset: AnyDataset, source: DatasetSource, schema: DataSchema) -> AnyDataset:
+    available = column_names(dataset)
+    plan = plan_columns(available, source.columns, schema)
+    if plan.unknown:
         raise DataError(
-            f"{source.path}: mapped columns {unknown} do not exist; "
+            f"{source.path}: mapped columns {plan.unknown} do not exist; "
             f"available columns: {sorted(available)}"
         )
-    dataset = dataset.rename_columns(renames)
-    present = set(dataset.column_names)
-    missing = sorted(SCHEMA_FIELDS[schema] - OPTIONAL_FIELDS - present)
-    if missing:
+    dataset = dataset.rename_columns(plan.renames)
+    renamed = [plan.renames.get(column, column) for column in available]
+    if plan.missing:
         raise DataError(
-            f"{source.path}: the {schema} schema needs {missing}; "
-            f"available columns: {sorted(present)}. Map them under columns:"
+            f"{source.path}: the {schema} schema needs {plan.missing}; "
+            f"available columns: {sorted(renamed)}. Map them under columns:"
         )
-    return dataset.select_columns([c for c in dataset.column_names if c in SCHEMA_FIELDS[schema]])
+    if schema is DataSchema.PROMPT:
+        return dataset
+    return dataset.select_columns([c for c in renamed if c in SCHEMA_FIELDS[schema]])
 
 
-def _instruction_row(*, conversational: bool) -> Callable[[Row], Row]:
-    def convert(row: Row) -> Row:
-        prompt = str(row["instruction"])
-        if row.get("input"):
-            prompt = f"{prompt}\n\n{row['input']}"
-        output = str(row["output"])
-        if conversational:
-            return {
-                "prompt": [{"role": "user", "content": prompt}],
-                "completion": [{"role": "assistant", "content": output}],
-            }
-        return {"prompt": prompt, "completion": output}
-
-    return convert
+def _image_folder(source: DatasetSource) -> Path | None:
+    if not source.on_target:
+        return None
+    path = Path(source.path).expanduser()
+    return path if path.is_dir() else path.parent
 
 
-def _split_last_turn(row: Row) -> Row:
-    messages: list[dict[str, Any]] = row["messages"]
-    if not messages or messages[-1].get("role") != "assistant":
-        raise DataError(
-            "completion_only_loss needs each conversation to end with an assistant turn"
-        )
-    return {"prompt": messages[:-1], "completion": messages[-1:]}
+def _image_path(name: str, base: Path | None, dataset: str) -> str:
+    if "://" in name:
+        raise DataError(f"{dataset}: images must be files on the compute target, not {name}")
+    path = Path(name).expanduser()
+    if not path.is_absolute():
+        if base is None:
+            raise DataError(f"{dataset}: image paths must be absolute, not {name}")
+        path = base / path
+    if not path.is_file():
+        raise DataError(f"{dataset}: image {path} does not exist")
+    return str(path)
 
 
-def _mix(parts: list[Dataset], weights: list[float], seed: int) -> Dataset:
+def _mix(parts: list[AnyDataset], weights: list[float], seed: int) -> AnyDataset:
     if len(parts) == 1:
         return parts[0]
     total = sum(weights)
     return interleave_datasets(
-        parts,
+        cast("list[Any]", parts),
         probabilities=[weight / total for weight in weights],
         seed=seed,
         stopping_strategy="all_exhausted",

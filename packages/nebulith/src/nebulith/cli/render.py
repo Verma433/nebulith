@@ -1,4 +1,5 @@
 from collections.abc import Callable, Sequence
+from typing import Any
 
 from rich.console import Console
 from rich.table import Table
@@ -11,7 +12,9 @@ from nebulith.hardware import (
     HardwareSnapshot,
     MemoryEstimate,
     ModelProfile,
+    ThroughputEstimate,
 )
+from nebulith.plugins import PluginInfo
 from nebulith.spec import Severity, SpecIssue
 
 _SEVERITY_STYLE = {Severity.ERROR: "bold red", Severity.WARNING: "yellow"}
@@ -100,6 +103,30 @@ def estimate(console: Console, result: MemoryEstimate, profile: ModelProfile) ->
     console.print(table)
 
 
+def throughput(console: Console, result: ThroughputEstimate) -> None:
+    table = Table(title="Speed estimate (rough)", show_header=False, title_justify="left")
+    table.add_row("Basis", f"{result.basis}, {result.utilization:.0%} utilization assumed")
+    table.add_row("Tokens / s", f"{result.tokens_per_second:,.0f}")
+    table.add_row("Per step", _span(result.seconds_per_step))
+    if result.steps is not None and result.seconds is not None:
+        bound = "at most " if result.upper_bound else ""
+        table.add_row("Run", f"{bound}{_span(result.seconds)} for {result.steps:,} steps")
+    else:
+        table.add_row("Run", "unknown: set max_steps or use local line-based datasets")
+    console.print(table)
+
+
+def _span(seconds: float) -> str:
+    if seconds < 1:
+        return f"{seconds * 1000:.0f} ms"
+    if seconds < 60:
+        return f"{seconds:.1f} s"
+    minutes = seconds / 60
+    if minutes < 120:
+        return f"{minutes:.0f} min"
+    return f"{minutes / 60:.1f} h"
+
+
 _METRIC_FIELDS: tuple[tuple[str, str, Callable[[float], str]], ...] = (
     ("loss", "loss", "{:.4f}".format),
     ("train_loss", "train_loss", "{:.4f}".format),
@@ -123,6 +150,8 @@ class RunRenderer:
         match event.type:
             case EventType.RUN_STARTED:
                 say(f"Started on {data.get('device')} (torch {data.get('torch')})", highlight=False)
+            case EventType.RUN_PROVENANCE:
+                say(self._provenance_line(data), style="dim", highlight=False)
             case EventType.TRAIN_STARTED:
                 self._max_steps = data.get("max_steps")
                 say(
@@ -147,16 +176,33 @@ class RunRenderer:
                     f"{data.get('suggestion', '')}",
                     highlight=False,
                 )
-            case EventType.RUN_FINISHED:
+            case (
+                EventType.RUN_FINISHED
+                | EventType.RUN_FAILED
+                | EventType.RUN_CANCELLED
+                | EventType.RUN_PAUSED
+                | EventType.RUN_RESUMED
+            ):
+                say(_lifecycle_line(event), highlight=False)
+            case EventType.RUN_RESTARTING:
                 say(
-                    f"[bold green]Finished[/] at step {data.get('global_step')} "
-                    f"in {data.get('runtime_seconds')} s",
+                    f"[yellow]Restarting[/] (attempt {data.get('attempt')}): {data.get('reason')}",
                     highlight=False,
                 )
-            case EventType.RUN_FAILED:
-                say(f"[bold red]Failed[/] {data.get('message')}", highlight=False)
-            case EventType.RUN_CANCELLED:
-                say("[yellow]Cancelled[/]")
+            case EventType.SYSTEM:
+                pass
+
+    @staticmethod
+    def _provenance_line(data: dict[str, Any]) -> str:
+        datasets: list[dict[str, Any]] = data.get("datasets", [])
+        hashed = sum(1 for dataset in datasets if dataset.get("sha256"))
+        model: dict[str, Any] = data.get("model", {})
+        pinned = model.get("commit") or model.get("fingerprint")
+        identity = f" @ {str(pinned)[:12]}" if pinned else ""
+        return (
+            f"Recorded provenance: {model.get('name')}{identity}, "
+            f"{hashed} of {len(datasets)} datasets hashed"
+        )
 
     def _metric_line(self, event: Event) -> str:
         total = f"/{self._max_steps}" if self._max_steps else ""
@@ -168,6 +214,24 @@ class RunRenderer:
         return " | ".join(parts)
 
 
+def _lifecycle_line(event: Event) -> str:
+    data = event.data
+    match event.type:
+        case EventType.RUN_FINISHED:
+            return (
+                f"[bold green]Finished[/] at step {data.get('global_step')} "
+                f"in {data.get('runtime_seconds')} s"
+            )
+        case EventType.RUN_FAILED:
+            return f"[bold red]Failed[/] {data.get('message')}"
+        case EventType.RUN_PAUSED:
+            return f"[yellow]Paused[/] at step {event.step}"
+        case EventType.RUN_RESUMED:
+            return f"[dim]Resuming from {data.get('checkpoint')}[/]"
+        case _:
+            return "[yellow]Cancelled[/]"
+
+
 def advice(console: Console, items: Sequence[Advice]) -> None:
     if not items:
         console.print("[green]No issues found for this hardware.[/]")
@@ -177,3 +241,19 @@ def advice(console: Console, items: Sequence[Advice]) -> None:
         console.print(f"[{style}]{item.level}[/] {item.message}", highlight=False)
         for path, value in item.changes.items():
             console.print(f"    set {path} = {value}", style="dim", highlight=False)
+
+
+def plugins(console: Console, found: Sequence[PluginInfo]) -> None:
+    if not found:
+        console.print("No plugins are installed.")
+        return
+    table = Table(title="Plugins", title_justify="left")
+    for column in ("Extension point", "Name", "Package", "Description"):
+        table.add_column(column)
+    for info in found:
+        package = "built in" if info.builtin else f"{info.distribution or '?'} {info.version or ''}"
+        detail = f"[red]{info.error}[/]" if info.error else info.description
+        table.add_row(
+            info.group.value.removeprefix("nebulith."), info.name, package.strip(), detail
+        )
+    console.print(table)

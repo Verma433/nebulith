@@ -60,5 +60,8 @@ def test_interpreter_follows_environment(job: TrainingJob) -> None:
 
     assert interpreter(job) == sys.executable
     assert interpreter(existing) == "/opt/py/bin/python"
-    with pytest.raises(LaunchError):
-        interpreter(container)
+    if sys.platform == "linux":
+        assert interpreter(container) == "python3"
+    else:
+        with pytest.raises(LaunchError, match="Linux"):
+            interpreter(container)

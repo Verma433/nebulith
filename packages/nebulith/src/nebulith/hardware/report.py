@@ -3,7 +3,13 @@ from dataclasses import asdict
 from nebulith.hardware.advisor import advise
 from nebulith.hardware.estimator import estimate_memory
 from nebulith.hardware.profile import ModelProfile
-from nebulith.protocol.estimate import AdviceItem, EstimateReport, MemoryBreakdown
+from nebulith.hardware.throughput import estimate_throughput
+from nebulith.protocol.estimate import (
+    AdviceItem,
+    EstimateReport,
+    MemoryBreakdown,
+    ThroughputReport,
+)
 from nebulith.protocol.hardware import HardwareSnapshot
 from nebulith.spec.job import TrainingJob
 
@@ -20,4 +26,5 @@ def estimate_report(
             )
             for item in advise(job, profile, hardware)
         ],
+        throughput=ThroughputReport(**asdict(estimate_throughput(job, profile, hardware))),
     )

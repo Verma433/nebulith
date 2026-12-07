@@ -1,3 +1,4 @@
+import copy
 from collections.abc import Mapping
 from typing import Any
 
@@ -13,5 +14,5 @@ def with_changes(job: TrainingJob, changes: Mapping[str, Any]) -> TrainingJob:
             if not isinstance(node.get(key), dict):
                 node[key] = {}
             node = node[key]
-        node[leaf] = value
+        node[leaf] = copy.deepcopy(value)
     return TrainingJob.model_validate(data)

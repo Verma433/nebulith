@@ -1,0 +1,102 @@
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: nebulith
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Address users open; required for OIDC and SAML, and used in the printed notes.
+publicUrl: ""
+
+# Database. Leave url empty to use SQLite on the data volume (one replica only).
+database:
+  url: ""
+  existingSecret: ""
+  existingSecretKey: database-url
+
+# Single sign-on configuration (ADR-0020), written to /etc/nebulith/auth.yaml.
+# Keep secrets out of it: reference environment variables and fill them from secrets below.
+auth:
+  config: {}
+  # config:
+  #   public_url: https://nebulith.example.org
+  #   providers:
+  #     - id: corp
+  #       kind: oidc
+  #       label: Company account
+  #       issuer: https://login.example.org/realms/main
+  #       client_id: nebulith
+  #       client_secret_env: NEBULITH_OIDC_SECRET
+
+# Extra environment, for example client secrets: [{name, valueFrom: {secretKeyRef: {...}}}]
+extraEnv: []
+
+# Mounted read-only at /etc/nebulith/files, for SAML and LDAP certificates.
+extraFiles:
+  existingSecret: ""
+
+server:
+  sessionIdleMinutes: 30
+  sessionHours: 12
+  maxConcurrentRuns: 1
+  # Proxies whose X-Forwarded-* headers are trusted; the ingress controller's pod network.
+  forwardedAllowIps: "*"
+  extraArgs: []
+
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessModes: [ReadWriteOnce]
+  size: 20Gi
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: nebulith.example.org
+      paths: [/]
+  tls: []
+  # tls:
+  #   - secretName: nebulith-tls
+  #     hosts: [nebulith.example.org]
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    memory: 2Gi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

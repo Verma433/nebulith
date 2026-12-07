@@ -14,10 +14,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { Select } from "@/components/ui/input";
-import type { Estimate, Hardware, Issue, Spec, Target } from "@/lib/api/types";
+import { Input, Select } from "@/components/ui/input";
+import { validPriority } from "@/features/runs/queue";
+import type { Estimate, Hardware, Issue, Spec, Target, Throughput } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
-import { bytes, count } from "@/lib/format";
+import { bytes, count, duration } from "@/lib/format";
 
 export function TargetCard({
   targets,
@@ -233,6 +234,7 @@ export function EstimateCard({
               {count(estimate.estimate.total_parameters)} parameters
               {capacity && <> · capacity from {capacity.label}</>}
             </p>
+            {estimate.throughput && <SpeedEstimate throughput={estimate.throughput} />}
             {estimate.advice.length > 0 && (
               <ul className="space-y-2 border-t border-line pt-3">
                 {estimate.advice.map((advice) => {
@@ -298,9 +300,11 @@ export function SubmitCard({
   warnings: number;
   pending: boolean;
   error: string | null;
-  onSubmit: () => void;
+  onSubmit: (priority: number) => void;
 }) {
   const [acknowledged, setAcknowledged] = useState(false);
+  const [priorityText, setPriorityText] = useState("0");
+  const priority = validPriority(priorityText);
   const needsAck = warnings > 0 && !acknowledged;
 
   return (
@@ -320,11 +324,27 @@ export function SubmitCard({
             </span>
           </label>
         )}
+        <div className="flex items-center justify-between gap-3 text-xs text-muted">
+          <label
+            htmlFor="submit-priority"
+            title="When the target is busy, higher priorities leave the queue first."
+          >
+            Queue priority
+          </label>
+          <Input
+            id="submit-priority"
+            inputMode="numeric"
+            className="h-7 w-20 text-right"
+            aria-invalid={priority === null}
+            value={priorityText}
+            onChange={(event) => setPriorityText(event.target.value)}
+          />
+        </div>
         <Button
           variant="primary"
           className="w-full justify-center"
-          disabled={blocked != null || needsAck || pending}
-          onClick={onSubmit}
+          disabled={blocked != null || needsAck || pending || priority === null}
+          onClick={() => priority !== null && onSubmit(priority)}
         >
           {pending ? <Loader2 className="animate-spin" /> : <Play />}
           Start run
@@ -344,4 +364,34 @@ export function SubmitCard({
       </CardBody>
     </Card>
   );
+}
+
+function SpeedEstimate({ throughput }: { throughput: Throughput }) {
+  const run =
+    throughput.seconds != null && throughput.steps != null
+      ? `${throughput.upper_bound ? "at most " : ""}${duration(throughput.seconds)} for ${throughput.steps.toLocaleString()} steps`
+      : "unknown: set max_steps or use local line-based datasets";
+  return (
+    <div className="space-y-1 border-t border-line pt-3 text-xs">
+      <p className="font-medium text-fg">Speed (rough)</p>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
+        <dt className="text-muted">Tokens / s</dt>
+        <dd className="tabular text-right font-medium">
+          {Math.round(throughput.tokens_per_second).toLocaleString()}
+        </dd>
+        <dt className="text-muted">Per step</dt>
+        <dd className="tabular text-right font-medium">{stepTime(throughput.seconds_per_step)}</dd>
+        <dt className="text-muted">Run</dt>
+        <dd className="tabular text-right font-medium">{run}</dd>
+      </dl>
+      <p className="text-muted">
+        {throughput.basis}, {Math.round(throughput.utilization * 100)}% utilization assumed. The run
+        page measures the real rate once training starts.
+      </p>
+    </div>
+  );
+}
+
+function stepTime(seconds: number): string {
+  return seconds < 1 ? `${Math.round(seconds * 1000)} ms` : duration(seconds);
 }

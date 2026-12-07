@@ -63,7 +63,15 @@ pnpm --filter @nebulith/web e2e           # production build + Playwright agains
 pnpm --filter @nebulith/desktop dev       # desktop shell; starts the control plane through `uv run`
 ```
 
-`VITE_NEBULITH_TOKEN` in `apps/web/.env.local` skips the connect screen during development. Release builds of the desktop shell need `NEBULITH_PYTHON` to point at an interpreter with `nebulith[server]` until the installer provisions Python (POR-4).
+`VITE_NEBULITH_TOKEN` in `apps/web/.env.local` skips the connect screen during development.
+
+Release builds of the desktop shell choose how to run Nebulith in this order:
+
+1. `NEBULITH_PYTHON`, when it is set;
+2. the bundled runtime under the install folder's `runtime` directory;
+3. an error naming the missing runtime.
+
+`NEBULITH_DESKTOP_DIR` moves the shell's state folder (its log and the per-user environment) away from `%LOCALAPPDATA%`. Set it, together with `NEBULITH_HOME`, to try a build without touching your own data.
 
 ## 4. Test markers
 
@@ -81,3 +89,34 @@ uv run pytest                     # CPU tests
 uv run pytest -m gpu              # GPU tests on the RTX 4060
 uv run pytest -m "remote"         # SSH target tests against WSL2
 ```
+
+## 5. Releases
+
+```bash
+uv run python scripts/release.py                    # everything, into dist/release/<version>/
+uv run python scripts/release.py --skip-installer   # wheel, sdist, SBOMs and checksums only
+uv run python scripts/desktop_runtime.py            # only the bundled runtime, into dist/desktop-runtime/
+```
+
+`scripts/release.py` runs these steps:
+
+1. Checks that `tauri.conf.json` and the Python package carry the same version.
+2. Builds the wheel and the source distribution.
+3. Builds the bundled runtime from that wheel.
+4. Runs `tauri build` with `src-tauri/tauri.release.conf.json`, which adds the runtime to the bundle. The first build downloads the NSIS and WiX toolsets.
+5. Copies the NSIS and MSI installers next to the Python artifacts.
+6. Writes the release metadata files:
+   - `nebulith-<version>-python.cdx.json` from `uv.lock`, through `uv export --format cyclonedx1.5`;
+   - `nebulith-<version>-javascript.cdx.json` from `pnpm sbom`;
+   - `nebulith-<version>-rust.cdx.json` from `cargo metadata`;
+   - `SHA256SUMS`, covering every file above.
+
+Set `NEBULITH_SIGN_THUMBPRINT` to the thumbprint of the publisher's Authenticode certificate in the Windows certificate store to sign the installers. Without it the build is unsigned and the script says so.
+
+Before tagging a release:
+
+1. Set the version in `packages/nebulith/pyproject.toml`, `apps/desktop/src-tauri/tauri.conf.json`, `apps/desktop/src-tauri/Cargo.toml`, both `package.json` files, `deploy/helm/nebulith/Chart.yaml` (`version` and `appVersion`) and the `Dockerfile` label. `scripts/release.py` refuses to build while they differ.
+2. Run `uv lock` and `pnpm codegen`.
+3. Move the `Unreleased` entries in `CHANGELOG.md` under the new version.
+4. Run every check in section 3. The test suite includes the contract check of [ADR-0030](adr/0030-stability-promises-for-1x.md): a 1.x release must accept every earlier spec, keep every route and response field, and keep the plugin API.
+5. For a minor release, freeze its contracts next to the earlier ones: `uv run python packages/nebulith/tests/support/contract_checks.py packages/nebulith/tests/contracts/v1.<minor>`.

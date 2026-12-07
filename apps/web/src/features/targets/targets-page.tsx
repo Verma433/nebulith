@@ -1,24 +1,78 @@
-import { Cpu, HardDrive, MemoryStick, RefreshCw, Server } from "lucide-react";
-import type { ReactNode } from "react";
-import { Badge } from "@/components/ui/badge";
+import {
+  Cpu,
+  HardDrive,
+  KeyRound,
+  MemoryStick,
+  Pencil,
+  Plug,
+  Plus,
+  RefreshCw,
+  Server,
+  Share2,
+  Trash2,
+} from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm";
 import { EmptyState, PageHeader, Spinner } from "@/components/ui/misc";
 import { Progress } from "@/components/ui/progress";
+import { useAccess } from "@/features/session/use-access";
+import { CloudCard } from "@/features/targets/cloud-card";
+import { EngineCard } from "@/features/targets/engine-card";
+import { PluginsCard } from "@/features/targets/plugins-card";
+import { SharingDialog } from "@/features/targets/sharing-dialog";
+import { TargetDialog } from "@/features/targets/target-dialog";
 import { errorMessage } from "@/lib/api/errors";
-import { useHardware, useTargets } from "@/lib/api/hooks";
-import type { Hardware, Target } from "@/lib/api/types";
+import {
+  useHardware,
+  useReconnectTarget,
+  useRemoveTarget,
+  useTargets,
+  useTrustTarget,
+} from "@/lib/api/hooks";
+import type { Hardware, SshSettings, Target, TargetState } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { bytes, timestamp } from "@/lib/format";
 
+const STATUS: Record<TargetState, { tone: Tone; label: string }> = {
+  connected: { tone: "ok", label: "Connected" },
+  connecting: { tone: "info", label: "Connecting" },
+  offline: { tone: "bad", label: "Offline" },
+  untrusted: { tone: "warn", label: "Host key not trusted" },
+  stopped: { tone: "neutral", label: "No instance" },
+  provisioning: { tone: "info", label: "Starting instance" },
+};
+
+export function targetStatus(target: Pick<Target, "state">) {
+  return STATUS[target.state ?? "connected"];
+}
+
+export function sshAddress(ssh: SshSettings) {
+  const user = ssh.user ? `${ssh.user}@` : "";
+  const port = ssh.port === 22 ? "" : `:${ssh.port}`;
+  return `${user}${ssh.host}${port}`;
+}
+
 export function TargetsPage() {
   const targets = useTargets();
+  const access = useAccess();
+  const [adding, setAdding] = useState(false);
   return (
     <div>
       <PageHeader
         title="Compute targets"
         description="Machines that run training. Hardware is detected on each target; recommendations stay advisory."
+        actions={
+          access.admin && (
+            <Button variant="primary" onClick={() => setAdding(true)}>
+              <Plus />
+              Add target
+            </Button>
+          )
+        }
       />
       {targets.isPending && <Spinner label="Loading targets" />}
       {targets.isError && (
@@ -31,21 +85,35 @@ export function TargetsPage() {
           <EmptyState
             icon={<Server />}
             title="No targets"
-            description="The control plane has no compute targets registered."
+            description={
+              access.admin
+                ? "Add a Linux machine you can reach over SSH to train on it."
+                : "No target is shared with you yet. Ask an administrator."
+            }
           />
         </Card>
       )}
-      <div className="space-y-6">
+      <div className="space-y-8">
         {targets.data?.map((target) => (
           <TargetPanel key={target.name} target={target} />
         ))}
       </div>
+      <TargetDialog open={adding} onClose={() => setAdding(false)} />
     </div>
   );
 }
 
 function TargetPanel({ target }: { target: Target }) {
   const hardware = useHardware(target.name, target.connected);
+  const reconnect = useReconnectTarget(target.name);
+  const access = useAccess();
+  const [editing, setEditing] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const status = targetStatus(target);
+  const state = target.state ?? "connected";
+  const waiting = state === "connecting" || state === "provisioning";
+  const canReconnect = !waiting && !target.connected && state !== "stopped";
   return (
     <section aria-labelledby={`target-${target.name}`}>
       <div className="mb-3 flex flex-wrap items-center gap-3">
@@ -53,26 +121,103 @@ function TargetPanel({ target }: { target: Target }) {
           {target.name}
         </h2>
         <Badge>{target.kind}</Badge>
-        <Badge tone={target.connected ? "ok" : "bad"}>
-          <span className="size-1.5 rounded-full bg-current" aria-hidden />
-          {target.connected ? "Connected" : "Offline"}
+        <Badge tone={status.tone}>
+          {waiting ? (
+            <Spinner />
+          ) : (
+            <span className="size-1.5 rounded-full bg-current" aria-hidden />
+          )}
+          {status.label}
         </Badge>
-        {target.connected && (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="ml-auto"
-            onClick={() => void hardware.refetch()}
-            disabled={hardware.isFetching}
-          >
-            <RefreshCw className={cn(hardware.isFetching && "animate-spin")} />
-            Re-detect
-          </Button>
+        {target.ssh && (
+          <span className="font-mono text-xs text-muted">{sshAddress(target.ssh)}</span>
         )}
+        {target.cloud && (
+          <span className="font-mono text-xs text-muted">{target.cloud.provider}</span>
+        )}
+        <div className="ml-auto flex flex-wrap items-center gap-1">
+          {target.connected && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => void hardware.refetch()}
+              disabled={hardware.isFetching}
+            >
+              <RefreshCw className={cn(hardware.isFetching && "animate-spin")} />
+              Re-detect
+            </Button>
+          )}
+          {canReconnect && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => reconnect.mutate(undefined)}
+              disabled={reconnect.isPending}
+            >
+              <Plug />
+              Reconnect
+            </Button>
+          )}
+          {access.admin && access.multiUser && (
+            <Button size="sm" variant="ghost" onClick={() => setSharing(true)}>
+              <Share2 />
+              Share
+            </Button>
+          )}
+          {access.admin && !target.builtin && (
+            <>
+              <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
+                <Pencil />
+                Edit
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setRemoving(true)}>
+                <Trash2 />
+                Remove
+              </Button>
+            </>
+          )}
+        </div>
       </div>
-      {!target.connected && (
+      {access.admin && access.multiUser && target.access && (
+        <p className="mb-3 text-xs text-muted">
+          {target.access.groups?.length
+            ? `Shared with ${target.access.groups.join(", ")}`
+            : "Shared with nobody; only administrators use it."}
+          {target.access.roots?.length ? ` · data folders ${target.access.roots.join(", ")}` : ""}
+        </p>
+      )}
+      {state === "untrusted" && access.admin && <TrustCallout target={target} />}
+      {state === "connecting" && (
+        <Card>
+          <CardBody className="flex items-center gap-2 text-sm text-muted">
+            <Spinner />
+            {target.builtin
+              ? "Starting the agent…"
+              : "Connecting. The first connection installs the agent on the target and can take a few minutes."}
+          </CardBody>
+        </Card>
+      )}
+      {state === "stopped" && target.error && (
+        <Callout tone="warn" title="No instance is running">
+          <p className="whitespace-pre-wrap">{target.error}</p>
+        </Callout>
+      )}
+      {target.cloud && target.cloud_status && (
+        <div className="mb-4">
+          <CloudCard
+            name={target.name}
+            settings={target.cloud}
+            status={target.cloud_status}
+            manage={access.admin}
+          />
+        </div>
+      )}
+      {state === "offline" && (
         <Callout tone="bad" title="Target unreachable">
-          {target.error ?? "No connection to the agent."}
+          <p className="whitespace-pre-wrap">{target.error ?? "No connection to the agent."}</p>
+          {!target.builtin && (
+            <p className="mt-2">Nebulith keeps retrying. Reconnect now after fixing the cause.</p>
+          )}
         </Callout>
       )}
       {target.connected && hardware.isPending && (
@@ -87,8 +232,81 @@ function TargetPanel({ target }: { target: Target }) {
           {errorMessage(hardware.error)}
         </Callout>
       )}
-      {hardware.data && <HardwareView hardware={hardware.data} />}
+      {target.connected && hardware.data && <HardwareView hardware={hardware.data} />}
+      {target.connected && (
+        <div className="mt-4">
+          <EngineCard target={target.name} manage={access.admin} />
+        </div>
+      )}
+      {target.connected && (
+        <div className="mt-4">
+          <PluginsCard target={target.name} />
+        </div>
+      )}
+      <TargetDialog open={editing} target={target} onClose={() => setEditing(false)} />
+      <RemoveTarget target={target} open={removing} onClose={() => setRemoving(false)} />
+      <SharingDialog target={target} open={sharing} onClose={() => setSharing(false)} />
     </section>
+  );
+}
+
+function TrustCallout({ target }: { target: Target }) {
+  const trust = useTrustTarget(target.name);
+  const fingerprint = target.fingerprint ?? "";
+  return (
+    <Callout tone="warn" title="Confirm the host key">
+      <div className="space-y-3">
+        <p>
+          This is the first connection to <strong>{target.ssh?.host}</strong>. Check that the key it
+          presented is the one on the machine before trusting it, for example by running{" "}
+          <code className="font-mono text-xs">
+            ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+          </code>{" "}
+          on the target.
+        </p>
+        <p className="flex items-center gap-2 break-all font-mono text-xs">
+          <KeyRound className="size-4 shrink-0" aria-hidden />
+          <span data-testid="host-fingerprint">{fingerprint}</span>
+        </p>
+        {trust.isError && <p className="text-bad">{errorMessage(trust.error)}</p>}
+        <Button
+          size="sm"
+          variant="primary"
+          onClick={() => trust.mutate(fingerprint)}
+          disabled={!fingerprint || trust.isPending}
+        >
+          Trust this key and connect
+        </Button>
+      </div>
+    </Callout>
+  );
+}
+
+function RemoveTarget({
+  target,
+  open,
+  onClose,
+}: {
+  target: Target;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const remove = useRemoveTarget(target.name);
+  return (
+    <ConfirmDialog
+      open={open}
+      title="Remove target"
+      confirmLabel="Remove target"
+      pending={remove.isPending}
+      error={remove.isError ? errorMessage(remove.error) : undefined}
+      onClose={onClose}
+      onConfirm={() => remove.mutate(undefined, { onSuccess: onClose })}
+    >
+      <p>
+        Remove <strong>{target.name}</strong> from Nebulith? Runs and checkpoints in the work folder
+        on the target stay in place; its agent is stopped.
+      </p>
+    </ConfirmDialog>
   );
 }
 

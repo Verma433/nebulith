@@ -20,6 +20,7 @@ from nebulith.spec import TrainingJob, with_changes
         (ModuleNotFoundError("missing", name="bitsandbytes"), "missing_package"),
         (OSError("401 Client Error: gated repo"), "access_denied"),
         (RuntimeError("NCCL watchdog timeout"), "nccl_timeout"),
+        (ConnectionResetError("connection reset by peer"), "connection_lost"),
     ],
 )
 def test_known_failures_are_diagnosed(error: BaseException, code: str) -> None:
@@ -79,3 +80,32 @@ def test_keep_best_selects_the_monitored_metric(job: TrainingJob) -> None:
 def test_fp8_is_rejected(job: TrainingJob) -> None:
     with pytest.raises(UnsupportedFeatureError):
         _arguments(job, {"training.precision": "fp8"})
+
+
+def test_only_transient_failures_allow_a_restart() -> None:
+    transient = diagnose(RuntimeError("NCCL watchdog timeout"))
+    permanent = diagnose(torch.OutOfMemoryError("CUDA out of memory"))
+
+    assert transient is not None
+    assert transient.transient
+    assert permanent is not None
+    assert not permanent.transient
+
+
+@pytest.mark.parametrize(
+    ("sharded", "expected"), [(None, "SHARDED_STATE_DICT"), (False, "FULL_STATE_DICT")]
+)
+def test_fsdp_checkpoints_are_sharded_unless_disabled(
+    job: TrainingJob, sharded: bool | None, expected: str
+) -> None:
+    arguments = _arguments(
+        job,
+        {
+            "resources.gpus_per_node": 4,
+            "resources.distribution": "fsdp",
+            "checkpointing.sharded": sharded,
+        },
+    )
+
+    assert arguments["fsdp_config"]["state_dict_type"] == expected
+    assert arguments["fsdp"].startswith("full_shard")

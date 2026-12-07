@@ -99,6 +99,88 @@
       "title": "AttentionImplementation",
       "type": "string"
     },
+    "Benchmarks": {
+      "additionalProperties": false,
+      "properties": {
+        "tasks": {
+          "description": "lm-evaluation-harness tasks or groups, e.g. hellaswag, arc_easy, mmlu.",
+          "docs": "https://github.com/EleutherAI/lm-evaluation-harness/blob/main/docs/interface.md",
+          "items": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Tasks",
+          "type": "array"
+        },
+        "num_fewshot": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Examples shown before each question. Defaults to each task's own.",
+          "title": "Num Fewshot"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Examples per task: a count, or a fraction of the task below 1. Defaults to all.",
+          "title": "Limit"
+        },
+        "batch_size": {
+          "default": 8,
+          "description": "Examples scored at once.",
+          "minimum": 1,
+          "title": "Batch Size",
+          "type": "integer"
+        },
+        "include_path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "browse": "directory",
+          "default": null,
+          "description": "Folder of your own task YAML files, for private or offline benchmarks.",
+          "title": "Include Path"
+        },
+        "offline": {
+          "default": false,
+          "description": "Use only datasets already in the Hugging Face cache or on the target; never download.",
+          "title": "Offline",
+          "type": "boolean"
+        },
+        "apply_chat_template": {
+          "default": false,
+          "description": "Format prompts with the tokenizer's chat template.",
+          "title": "Apply Chat Template",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "tasks"
+      ],
+      "title": "Benchmarks",
+      "type": "object"
+    },
     "CheckpointStrategy": {
       "enum": [
         "steps",
@@ -161,6 +243,38 @@
           "default": null,
           "description": "latest, a checkpoint ID, or a checkpoint path to resume from.",
           "title": "Resume From"
+        },
+        "resume_mode": {
+          "$ref": "#/$defs/ResumeMode",
+          "default": "full",
+          "description": "full restores weights, optimizer, scheduler and step and continues the schedule. weights loads only the model or adapter weights and starts a new schedule at step 0, so changed hyperparameters take full effect."
+        },
+        "auto_resume": {
+          "default": false,
+          "description": "Continue from the latest checkpoint after preemption, a node failure, the scheduler's time limit or a transient error, instead of failing the run.",
+          "title": "Auto Resume",
+          "type": "boolean"
+        },
+        "max_restarts": {
+          "default": 3,
+          "description": "Automatic restarts allowed before a failure is final.",
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Max Restarts",
+          "type": "integer"
+        },
+        "sharded": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Save FSDP checkpoints as one shard per GPU. null shards whenever FSDP is used; the final export is always a full model.",
+          "title": "Sharded"
         }
       },
       "title": "Checkpointing",
@@ -169,6 +283,12 @@
     "ConfigModel": {
       "additionalProperties": false,
       "properties": {
+        "architecture": {
+          "$ref": "#/$defs/ModelArchitecture",
+          "default": "causal",
+          "description": "causal for decoder-only language models; seq2seq for encoder-decoder models such as T5 or BART; vision for image-text-to-text models such as Qwen2.5-VL, Gemma 3, SmolVLM or LLaVA, trained on chats with images.",
+          "docs": "https://huggingface.co/docs/transformers/main/en/tasks/summarization"
+        },
         "trust_remote_code": {
           "default": false,
           "description": "Execute Python code shipped with the model. Enable only for trusted sources.",
@@ -212,8 +332,16 @@
               "type": "object"
             }
           ],
-          "description": "Path to a config.json on the compute target, or the configuration inline.",
+          "description": "Path to a config.json on the compute target, or the configuration inline. It needs model_type, e.g. llama, and the architecture's sizes.",
+          "docs": "https://huggingface.co/docs/transformers/main/en/main_classes/configuration",
           "title": "Config"
+        },
+        "overrides": {
+          "additionalProperties": true,
+          "default": {},
+          "description": "Values that replace those of the configuration, e.g. num_hidden_layers: 4.",
+          "title": "Overrides",
+          "type": "object"
         }
       },
       "required": [
@@ -247,6 +375,23 @@
           ],
           "title": "Runtime",
           "type": "string"
+        },
+        "python": {
+          "default": "python3",
+          "description": "Python interpreter inside the image, with Nebulith and its engine extra.",
+          "minLength": 1,
+          "title": "Python",
+          "type": "string"
+        },
+        "binds": {
+          "default": [],
+          "description": "Extra host folders to mount at the same path. The run directory and the folders of local paths in the spec are mounted automatically.",
+          "items": {
+            "pattern": "^/[A-Za-z0-9._/+-]*$",
+            "type": "string"
+          },
+          "title": "Binds",
+          "type": "array"
         }
       },
       "required": [
@@ -309,6 +454,13 @@
         "preprocessing": {
           "$ref": "#/$defs/Preprocessing",
           "description": "Tokenization and sample preparation."
+        },
+        "streaming": {
+          "default": false,
+          "description": "Read the data as a stream instead of loading it first, for datasets larger than memory or disk. Needs max_steps.",
+          "docs": "https://huggingface.co/docs/datasets/main/en/stream",
+          "title": "Streaming",
+          "type": "boolean"
         }
       },
       "required": [
@@ -327,7 +479,9 @@
         "parquet",
         "arrow",
         "text",
-        "hf"
+        "documents",
+        "hf",
+        "plugin"
       ],
       "title": "DataFormat",
       "type": "string"
@@ -339,7 +493,8 @@
         "instruction",
         "chat",
         "preference",
-        "unpaired_preference"
+        "unpaired_preference",
+        "prompt"
       ],
       "title": "DataSchema",
       "type": "string"
@@ -348,7 +503,8 @@
       "additionalProperties": false,
       "properties": {
         "path": {
-          "description": "File, directory or glob on the compute target; a Hub ID when format is hf.",
+          "browse": "file",
+          "description": "File, directory or glob on the compute target; an https:// or hf:// URL; a Hub ID when format is hf. {00000..00099} in a path expands to numbered shards.",
           "minLength": 1,
           "title": "Path",
           "type": "string"
@@ -378,6 +534,34 @@
           "title": "Split",
           "type": "string"
         },
+        "revision": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Branch, tag or commit of a Hub dataset. Defaults to the main branch.",
+          "title": "Revision"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Expected SHA-256 of a local dataset. The run fails if the content differs.",
+          "title": "Sha256"
+        },
         "weight": {
           "default": 1.0,
           "description": "Relative sampling weight when mixing multiple datasets.",
@@ -392,6 +576,27 @@
           "default": {},
           "description": "Maps schema fields to source column names, e.g. messages: conversation.",
           "title": "Columns",
+          "type": "object"
+        },
+        "loader": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Data loader plugin that reads this source; needs format plugin.",
+          "title": "Loader"
+        },
+        "options": {
+          "additionalProperties": true,
+          "default": {},
+          "description": "Settings of the data loader plugin.",
+          "title": "Options",
           "type": "object"
         }
       },
@@ -548,9 +753,124 @@
           },
           "title": "Metrics",
           "type": "array"
+        },
+        "sets": {
+          "default": [],
+          "description": "Your own evaluation sets, answered by the trained model after training.",
+          "items": {
+            "$ref": "#/$defs/EvaluationSet"
+          },
+          "title": "Sets",
+          "type": "array"
+        },
+        "benchmarks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Benchmarks"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Standard benchmarks run with lm-evaluation-harness after training.",
+          "docs": "https://github.com/EleutherAI/lm-evaluation-harness/blob/main/docs/interface.md"
         }
       },
       "title": "Evaluation",
+      "type": "object"
+    },
+    "EvaluationSet": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Short name used in metric names (eval_<name>_<metric>).",
+          "pattern": "^[a-z0-9][a-z0-9_]{0,39}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "path": {
+          "browse": "file",
+          "description": "JSONL file with one example per line, on the target.",
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "prompt_field": {
+          "default": "prompt",
+          "description": "Field holding the prompt.",
+          "minLength": 1,
+          "title": "Prompt Field",
+          "type": "string"
+        },
+        "reference_field": {
+          "default": "reference",
+          "description": "Field holding the expected answer.",
+          "minLength": 1,
+          "title": "Reference Field",
+          "type": "string"
+        },
+        "metrics": {
+          "default": [
+            "exact_match"
+          ],
+          "description": "Scores computed from the model's answers.",
+          "items": {
+            "$ref": "#/$defs/ScoreMetric"
+          },
+          "minItems": 1,
+          "title": "Metrics",
+          "type": "array"
+        },
+        "regex": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Pattern an answer must contain to pass the regex metric.",
+          "title": "Regex"
+        },
+        "max_new_tokens": {
+          "default": 128,
+          "description": "Longest answer generated.",
+          "maximum": 4096,
+          "minimum": 1,
+          "title": "Max New Tokens",
+          "type": "integer"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Evaluate at most this many examples.",
+          "title": "Limit"
+        },
+        "batch_size": {
+          "default": 8,
+          "description": "Prompts generated together.",
+          "maximum": 256,
+          "minimum": 1,
+          "title": "Batch Size",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "path"
+      ],
+      "title": "EvaluationSet",
       "type": "object"
     },
     "EvaluationStrategy": {
@@ -583,6 +903,35 @@
         "python"
       ],
       "title": "ExistingEnvironment",
+      "type": "object"
+    },
+    "FormatReward": {
+      "additionalProperties": false,
+      "properties": {
+        "weight": {
+          "default": 1.0,
+          "description": "Weight of this reward in the total.",
+          "title": "Weight",
+          "type": "number"
+        },
+        "type": {
+          "const": "format",
+          "description": "1 when the completion matches a regular expression, otherwise 0.",
+          "title": "Type",
+          "type": "string"
+        },
+        "pattern": {
+          "description": "Python regular expression searched in the completion, e.g. <answer>.+</answer>.",
+          "minLength": 1,
+          "title": "Pattern",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "pattern"
+      ],
+      "title": "FormatReward",
       "type": "object"
     },
     "Fsdp": {
@@ -638,6 +987,20 @@
           "default": "q4_k_m",
           "description": "GGUF quantization type.",
           "docs": "https://github.com/ggml-org/llama.cpp/blob/master/tools/quantize/README.md"
+        },
+        "llama_cpp": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "browse": "directory",
+          "default": null,
+          "description": "llama.cpp folder on the target; LLAMA_CPP_DIR or PATH when empty.",
+          "title": "Llama Cpp"
         }
       },
       "required": [
@@ -660,9 +1023,204 @@
       "title": "GgufQuantization",
       "type": "string"
     },
+    "Grpo": {
+      "additionalProperties": false,
+      "properties": {
+        "rewards": {
+          "description": "Reward functions; each completion's reward is their weighted sum.",
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "format": "#/$defs/FormatReward",
+                "length": "#/$defs/LengthReward",
+                "match": "#/$defs/MatchReward",
+                "model": "#/$defs/ModelReward",
+                "python": "#/$defs/PythonReward"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/LengthReward"
+              },
+              {
+                "$ref": "#/$defs/FormatReward"
+              },
+              {
+                "$ref": "#/$defs/MatchReward"
+              },
+              {
+                "$ref": "#/$defs/ModelReward"
+              },
+              {
+                "$ref": "#/$defs/PythonReward"
+              }
+            ]
+          },
+          "minItems": 1,
+          "title": "Rewards",
+          "type": "array"
+        },
+        "num_generations": {
+          "default": 8,
+          "description": "Completions sampled per prompt and compared with each other. The batch size times gradient accumulation times GPUs must be a multiple of it.",
+          "maximum": 1024,
+          "minimum": 2,
+          "title": "Num Generations",
+          "type": "integer"
+        },
+        "max_completion_length": {
+          "default": 256,
+          "description": "Most tokens generated per completion.",
+          "maximum": 1000000,
+          "minimum": 1,
+          "title": "Max Completion Length",
+          "type": "integer"
+        },
+        "temperature": {
+          "default": 1.0,
+          "description": "Sampling temperature.",
+          "exclusiveMinimum": 0,
+          "maximum": 10,
+          "title": "Temperature",
+          "type": "number"
+        },
+        "top_p": {
+          "default": 1.0,
+          "description": "Nucleus sampling probability mass.",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Top P",
+          "type": "number"
+        },
+        "beta": {
+          "default": 0.0,
+          "description": "KL penalty to the starting model. 0 needs no reference model and saves memory.",
+          "minimum": 0,
+          "title": "Beta",
+          "type": "number"
+        },
+        "epsilon": {
+          "default": 0.2,
+          "description": "Clipping range of the policy ratio.",
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "title": "Epsilon",
+          "type": "number"
+        },
+        "num_iterations": {
+          "default": 1,
+          "description": "Optimization passes over each batch of generations.",
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Num Iterations",
+          "type": "integer"
+        },
+        "type": {
+          "const": "grpo",
+          "description": "Group Relative Policy Optimization: online RL with rewards compared within each prompt's group of completions.",
+          "docs": "https://huggingface.co/docs/trl/main/en/grpo_trainer",
+          "title": "Type",
+          "type": "string"
+        },
+        "loss_type": {
+          "default": "dapo",
+          "description": "How token losses are aggregated. dapo avoids grpo's length bias.",
+          "enum": [
+            "dapo",
+            "grpo",
+            "dr_grpo",
+            "bnpo"
+          ],
+          "title": "Loss Type",
+          "type": "string"
+        },
+        "scale_rewards": {
+          "default": "group",
+          "description": "Divide rewards by their standard deviation in the group or batch.",
+          "enum": [
+            "group",
+            "batch",
+            "none"
+          ],
+          "title": "Scale Rewards",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rewards",
+        "type"
+      ],
+      "title": "Grpo",
+      "type": "object"
+    },
+    "HubArtifact": {
+      "enum": [
+        "auto",
+        "adapter",
+        "model",
+        "merged",
+        "gguf"
+      ],
+      "title": "HubArtifact",
+      "type": "string"
+    },
+    "HubExport": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "hub",
+          "description": "Upload to a Hugging Face Hub repository. Sends the weights off the target.",
+          "title": "Type",
+          "type": "string"
+        },
+        "repo": {
+          "description": "Repository id, such as my-org/my-model.",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}/[A-Za-z0-9][A-Za-z0-9._-]{0,95}$",
+          "title": "Repo",
+          "type": "string"
+        },
+        "private": {
+          "default": true,
+          "description": "Create the repository as private.",
+          "title": "Private",
+          "type": "boolean"
+        },
+        "artifact": {
+          "$ref": "#/$defs/HubArtifact",
+          "default": "auto",
+          "description": "Folder to upload; auto picks the merged weights, else the trained weights."
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Secret reference for a write token; HF_TOKEN when empty.",
+          "title": "Token"
+        }
+      },
+      "required": [
+        "type",
+        "repo"
+      ],
+      "title": "HubExport",
+      "type": "object"
+    },
     "HubModel": {
       "additionalProperties": false,
       "properties": {
+        "architecture": {
+          "$ref": "#/$defs/ModelArchitecture",
+          "default": "causal",
+          "description": "causal for decoder-only language models; seq2seq for encoder-decoder models such as T5 or BART; vision for image-text-to-text models such as Qwen2.5-VL, Gemma 3, SmolVLM or LLaVA, trained on chats with images.",
+          "docs": "https://huggingface.co/docs/transformers/main/en/tasks/summarization"
+        },
         "trust_remote_code": {
           "default": false,
           "description": "Execute Python code shipped with the model. Enable only for trusted sources.",
@@ -832,6 +1390,13 @@
           "minimum": 0,
           "title": "Seed",
           "type": "integer"
+        },
+        "full_determinism": {
+          "default": false,
+          "description": "Use deterministic GPU kernels for bit-identical reruns on the same hardware. Slower, and some operations refuse to run.",
+          "docs": "https://huggingface.co/docs/transformers/main_classes/trainer#transformers.TrainingArguments",
+          "title": "Full Determinism",
+          "type": "boolean"
         }
       },
       "title": "Hyperparameters",
@@ -899,9 +1464,281 @@
       "title": "Kto",
       "type": "object"
     },
+    "KubernetesScheduler": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "kubernetes",
+          "description": "Kubernetes: a Job, or a Kubeflow PyTorchJob for several nodes.",
+          "docs": "https://kubernetes.io/docs/concepts/workloads/controllers/job/",
+          "title": "Type",
+          "type": "string"
+        },
+        "namespace": {
+          "default": "default",
+          "description": "Namespace the job runs in.",
+          "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$",
+          "title": "Namespace",
+          "type": "string"
+        },
+        "volumes": {
+          "description": "Shared claims mounted at the same path in the pods and the agent. The runs directory and the data must be on them.",
+          "items": {
+            "$ref": "#/$defs/KubernetesVolume"
+          },
+          "minItems": 1,
+          "title": "Volumes",
+          "type": "array"
+        },
+        "service_account": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Service account of the pods.",
+          "title": "Service Account"
+        },
+        "gpu_resource": {
+          "default": "nvidia.com/gpu",
+          "description": "Extended resource that requests GPUs.",
+          "pattern": "^([a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$",
+          "title": "Gpu Resource",
+          "type": "string"
+        },
+        "cpu": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|Ki|M|Mi|G|Gi|T|Ti)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "CPU request per pod, e.g. 8 or 7500m.",
+          "title": "Cpu"
+        },
+        "memory": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|Ki|M|Mi|G|Gi|T|Ti)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Memory request and limit per pod, e.g. 64Gi.",
+          "title": "Memory"
+        },
+        "shm_size": {
+          "default": "8Gi",
+          "description": "Size of /dev/shm for data loader workers.",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(m|k|Ki|M|Mi|G|Gi|T|Ti)?$",
+          "title": "Shm Size",
+          "type": "string"
+        },
+        "node_selector": {
+          "default": {},
+          "description": "Node labels the pods must run on.",
+          "patternProperties": {
+            "^([a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$": {
+              "pattern": "^([A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?)?$",
+              "type": "string"
+            }
+          },
+          "title": "Node Selector",
+          "type": "object"
+        },
+        "tolerations": {
+          "default": [],
+          "description": "Taints the pods tolerate, e.g. of GPU nodes.",
+          "items": {
+            "$ref": "#/$defs/KubernetesToleration"
+          },
+          "title": "Tolerations",
+          "type": "array"
+        },
+        "priority_class": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Pod priority class.",
+          "title": "Priority Class"
+        },
+        "image_pull_secrets": {
+          "default": [],
+          "description": "Secrets for pulling the image.",
+          "items": {
+            "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$",
+            "type": "string"
+          },
+          "title": "Image Pull Secrets",
+          "type": "array"
+        },
+        "time_limit": {
+          "anyOf": [
+            {
+              "pattern": "^(\\d+-)?\\d{1,3}:\\d{2}:\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Wall-clock limit as [days-]hours:minutes:seconds.",
+          "title": "Time Limit"
+        }
+      },
+      "required": [
+        "type",
+        "volumes"
+      ],
+      "title": "KubernetesScheduler",
+      "type": "object"
+    },
+    "KubernetesToleration": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "description": "Taint key to tolerate.",
+          "pattern": "^([a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$",
+          "title": "Key",
+          "type": "string"
+        },
+        "operator": {
+          "default": "Exists",
+          "description": "How the taint matches.",
+          "enum": [
+            "Exists",
+            "Equal"
+          ],
+          "title": "Operator",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "pattern": "^([A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Taint value when operator is Equal.",
+          "title": "Value"
+        },
+        "effect": {
+          "anyOf": [
+            {
+              "enum": [
+                "NoSchedule",
+                "PreferNoSchedule",
+                "NoExecute"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Taint effect to tolerate; empty tolerates all.",
+          "title": "Effect"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "title": "KubernetesToleration",
+      "type": "object"
+    },
+    "KubernetesVolume": {
+      "additionalProperties": false,
+      "properties": {
+        "claim": {
+          "description": "PersistentVolumeClaim to mount.",
+          "pattern": "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$",
+          "title": "Claim",
+          "type": "string"
+        },
+        "path": {
+          "description": "Where the claim is mounted, in the pod and where the agent sees it.",
+          "pattern": "^/[A-Za-z0-9._/+-]*$",
+          "title": "Path",
+          "type": "string"
+        },
+        "read_only": {
+          "default": false,
+          "description": "Mount the claim read-only.",
+          "title": "Read Only",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "claim",
+        "path"
+      ],
+      "title": "KubernetesVolume",
+      "type": "object"
+    },
+    "LengthReward": {
+      "additionalProperties": false,
+      "properties": {
+        "weight": {
+          "default": 1.0,
+          "description": "Weight of this reward in the total.",
+          "title": "Weight",
+          "type": "number"
+        },
+        "type": {
+          "const": "length",
+          "description": "Rewards completions near a target length: 0 on target, down to -1.",
+          "title": "Type",
+          "type": "string"
+        },
+        "target": {
+          "description": "Target length in words.",
+          "maximum": 100000,
+          "minimum": 1,
+          "title": "Target",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "type",
+        "target"
+      ],
+      "title": "LengthReward",
+      "type": "object"
+    },
     "LocalModel": {
       "additionalProperties": false,
       "properties": {
+        "architecture": {
+          "$ref": "#/$defs/ModelArchitecture",
+          "default": "causal",
+          "description": "causal for decoder-only language models; seq2seq for encoder-decoder models such as T5 or BART; vision for image-text-to-text models such as Qwen2.5-VL, Gemma 3, SmolVLM or LLaVA, trained on chats with images.",
+          "docs": "https://huggingface.co/docs/transformers/main/en/tasks/summarization"
+        },
         "trust_remote_code": {
           "default": false,
           "description": "Execute Python code shipped with the model. Enable only for trusted sources.",
@@ -936,6 +1773,7 @@
           "type": "string"
         },
         "path": {
+          "browse": "directory",
           "description": "Directory containing config.json and weights.",
           "minLength": 1,
           "title": "Path",
@@ -976,6 +1814,45 @@
         "type"
       ],
       "title": "ManagedEnvironment",
+      "type": "object"
+    },
+    "MatchReward": {
+      "additionalProperties": false,
+      "properties": {
+        "weight": {
+          "default": 1.0,
+          "description": "Weight of this reward in the total.",
+          "title": "Weight",
+          "type": "number"
+        },
+        "type": {
+          "const": "match",
+          "description": "1 when the completion matches the reference in a dataset column, otherwise 0. Case and surrounding spaces are ignored.",
+          "title": "Type",
+          "type": "string"
+        },
+        "column": {
+          "default": "answer",
+          "description": "Column holding the reference.",
+          "minLength": 1,
+          "title": "Column",
+          "type": "string"
+        },
+        "mode": {
+          "default": "contains",
+          "description": "contains looks for the reference anywhere in the completion.",
+          "enum": [
+            "contains",
+            "exact"
+          ],
+          "title": "Mode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "MatchReward",
       "type": "object"
     },
     "Memory": {
@@ -1031,6 +1908,7 @@
         "project": {
           "anyOf": [
             {
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$",
               "type": "string"
             },
             {
@@ -1038,7 +1916,7 @@
             }
           ],
           "default": null,
-          "description": "Project this run belongs to.",
+          "description": "Project this run belongs to. Submitting creates the project if needed.",
           "title": "Project"
         },
         "tags": {
@@ -1092,6 +1970,116 @@
       "title": "MlflowTracking",
       "type": "object"
     },
+    "ModelArchitecture": {
+      "enum": [
+        "causal",
+        "seq2seq",
+        "vision"
+      ],
+      "title": "ModelArchitecture",
+      "type": "string"
+    },
+    "ModelReward": {
+      "additionalProperties": false,
+      "properties": {
+        "weight": {
+          "default": 1.0,
+          "description": "Weight of this reward in the total.",
+          "title": "Weight",
+          "type": "number"
+        },
+        "type": {
+          "const": "model",
+          "description": "Scores from a reward model.",
+          "title": "Type",
+          "type": "string"
+        },
+        "path": {
+          "browse": "directory",
+          "description": "Reward model folder on the target, e.g. the model export of a reward run, or a Hub ID.",
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "path"
+      ],
+      "title": "ModelReward",
+      "type": "object"
+    },
+    "Notifications": {
+      "additionalProperties": false,
+      "properties": {
+        "email": {
+          "default": [],
+          "description": "Addresses the server e-mails when the run ends. Needs SMTP on the server.",
+          "items": {
+            "maxLength": 254,
+            "pattern": "^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,24}$",
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Email",
+          "type": "array"
+        },
+        "on": {
+          "default": [
+            "succeeded",
+            "failed"
+          ],
+          "description": "Outcomes that send a notification.",
+          "items": {
+            "$ref": "#/$defs/NotifyOn"
+          },
+          "minItems": 1,
+          "title": "On",
+          "type": "array"
+        }
+      },
+      "title": "Notifications",
+      "type": "object"
+    },
+    "NotifyOn": {
+      "enum": [
+        "succeeded",
+        "failed",
+        "cancelled"
+      ],
+      "title": "NotifyOn",
+      "type": "string"
+    },
+    "OllamaExport": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "ollama",
+          "description": "Write an Ollama Modelfile for the GGUF export (needs a gguf export).",
+          "title": "Type",
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,63}(:[A-Za-z0-9._-]{1,64})?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Model name for `ollama create`; metadata.name when empty.",
+          "title": "Name"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "OllamaExport",
+      "type": "object"
+    },
     "Optimizer": {
       "enum": [
         "adamw_torch",
@@ -1143,6 +2131,7 @@
               "type": "null"
             }
           ],
+          "browse": "directory",
           "default": null,
           "description": "Output directory on the target. Defaults to the run directory.",
           "title": "Dir"
@@ -1155,7 +2144,11 @@
               "mapping": {
                 "adapter": "#/$defs/AdapterExport",
                 "gguf": "#/$defs/GgufExport",
-                "merged": "#/$defs/MergedExport"
+                "hub": "#/$defs/HubExport",
+                "merged": "#/$defs/MergedExport",
+                "ollama": "#/$defs/OllamaExport",
+                "plugin": "#/$defs/PluginExport",
+                "vllm": "#/$defs/VllmExport"
               },
               "propertyName": "type"
             },
@@ -1168,14 +2161,251 @@
               },
               {
                 "$ref": "#/$defs/GgufExport"
+              },
+              {
+                "$ref": "#/$defs/OllamaExport"
+              },
+              {
+                "$ref": "#/$defs/VllmExport"
+              },
+              {
+                "$ref": "#/$defs/HubExport"
+              },
+              {
+                "$ref": "#/$defs/PluginExport"
               }
             ]
           },
           "title": "Exports",
           "type": "array"
+        },
+        "model_card": {
+          "default": true,
+          "description": "Write a README.md model card next to the weights.",
+          "title": "Model Card",
+          "type": "boolean"
+        },
+        "license": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9.+-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "License identifier for the model card, such as apache-2.0.",
+          "title": "License"
         }
       },
       "title": "Output",
+      "type": "object"
+    },
+    "PbsScheduler": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "pbs",
+          "description": "PBS Professional, OpenPBS or Torque.",
+          "title": "Type",
+          "type": "string"
+        },
+        "flavor": {
+          "default": "pbspro",
+          "description": "pbspro also covers OpenPBS and uses select; torque uses nodes and ppn.",
+          "enum": [
+            "pbspro",
+            "torque"
+          ],
+          "title": "Flavor",
+          "type": "string"
+        },
+        "queue": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9._,:@+-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Queue to submit to.",
+          "title": "Queue"
+        },
+        "account": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9._,:@+-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Allocation account to charge.",
+          "title": "Account"
+        },
+        "time_limit": {
+          "anyOf": [
+            {
+              "pattern": "^\\d{1,4}:\\d{2}:\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Walltime as hours:minutes:seconds.",
+          "title": "Time Limit"
+        },
+        "modules": {
+          "default": [],
+          "description": "Environment modules to load before launch.",
+          "items": {
+            "pattern": "^[A-Za-z0-9._/+-]+$",
+            "type": "string"
+          },
+          "title": "Modules",
+          "type": "array"
+        },
+        "extra_directives": {
+          "default": [],
+          "description": "Additional qsub options, one -x or -x value each, e.g. -l place=excl.",
+          "items": {
+            "pattern": "^-[A-Za-z]( [A-Za-z0-9._:=,/@%+-]+)?$",
+            "type": "string"
+          },
+          "title": "Extra Directives",
+          "type": "array"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "PbsScheduler",
+      "type": "object"
+    },
+    "PiiAction": {
+      "enum": [
+        "report",
+        "redact"
+      ],
+      "title": "PiiAction",
+      "type": "string"
+    },
+    "PiiFilter": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/PiiAction",
+          "default": "redact",
+          "description": "redact replaces what is found with a placeholder; report only counts it."
+        },
+        "kinds": {
+          "default": [
+            "email",
+            "phone",
+            "ip_address",
+            "credit_card",
+            "iban",
+            "us_ssn"
+          ],
+          "description": "Kinds of personal data to look for.",
+          "items": {
+            "$ref": "#/$defs/PiiKind"
+          },
+          "minItems": 1,
+          "title": "Kinds",
+          "type": "array"
+        },
+        "placeholder": {
+          "default": "[{kind}]",
+          "description": "Replacement text; {kind} becomes the kind in capitals, e.g. [EMAIL].",
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Placeholder",
+          "type": "string"
+        }
+      },
+      "title": "PiiFilter",
+      "type": "object"
+    },
+    "PiiKind": {
+      "enum": [
+        "email",
+        "phone",
+        "ip_address",
+        "credit_card",
+        "iban",
+        "us_ssn"
+      ],
+      "title": "PiiKind",
+      "type": "string"
+    },
+    "PluginExport": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "plugin",
+          "description": "Export through an installed exporter plugin.",
+          "title": "Type",
+          "type": "string"
+        },
+        "plugin": {
+          "description": "Name of the exporter plugin.",
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+          "title": "Plugin",
+          "type": "string"
+        },
+        "options": {
+          "additionalProperties": true,
+          "default": {},
+          "description": "Settings of the exporter plugin.",
+          "title": "Options",
+          "type": "object"
+        }
+      },
+      "required": [
+        "type",
+        "plugin"
+      ],
+      "title": "PluginExport",
+      "type": "object"
+    },
+    "PluginScheduler": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "plugin",
+          "description": "A scheduler plugin installed with the agent.",
+          "title": "Type",
+          "type": "string"
+        },
+        "plugin": {
+          "description": "Name of the scheduler plugin.",
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+          "title": "Plugin",
+          "type": "string"
+        },
+        "options": {
+          "additionalProperties": true,
+          "default": {},
+          "description": "Settings of the scheduler plugin.",
+          "title": "Options",
+          "type": "object"
+        }
+      },
+      "required": [
+        "type",
+        "plugin"
+      ],
+      "title": "PluginScheduler",
       "type": "object"
     },
     "Precision": {
@@ -1248,6 +2478,18 @@
           "default": null,
           "description": "Worker processes for preprocessing. Defaults to CPU count.",
           "title": "Num Proc"
+        },
+        "pii": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PiiFilter"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Find e-mail addresses, phone numbers, card numbers and similar personal data in the samples, and redact or report them before training."
         }
       },
       "title": "Preprocessing",
@@ -1267,6 +2509,43 @@
         "type"
       ],
       "title": "Pretrain",
+      "type": "object"
+    },
+    "PythonReward": {
+      "additionalProperties": false,
+      "properties": {
+        "weight": {
+          "default": 1.0,
+          "description": "Weight of this reward in the total.",
+          "title": "Weight",
+          "type": "number"
+        },
+        "type": {
+          "const": "python",
+          "description": "Your own function, called with the prompts, the completions and every other dataset column as keyword arguments; it returns one float per completion.",
+          "title": "Type",
+          "type": "string"
+        },
+        "path": {
+          "browse": "file",
+          "description": "Python file on the target.",
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "function": {
+          "description": "Name of the function in the file.",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Function",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "path",
+        "function"
+      ],
+      "title": "PythonReward",
       "type": "object"
     },
     "Quantization": {
@@ -1377,14 +2656,37 @@
         "scheduler": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Scheduler"
+              "discriminator": {
+                "mapping": {
+                  "kubernetes": "#/$defs/KubernetesScheduler",
+                  "pbs": "#/$defs/PbsScheduler",
+                  "plugin": "#/$defs/PluginScheduler",
+                  "slurm": "#/$defs/SlurmScheduler"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/SlurmScheduler"
+                },
+                {
+                  "$ref": "#/$defs/PbsScheduler"
+                },
+                {
+                  "$ref": "#/$defs/KubernetesScheduler"
+                },
+                {
+                  "$ref": "#/$defs/PluginScheduler"
+                }
+              ]
             },
             {
               "type": "null"
             }
           ],
           "default": null,
-          "description": "Batch scheduler settings."
+          "description": "Batch scheduler or cluster settings: Slurm, PBS, Kubernetes or a plugin.",
+          "title": "Scheduler"
         },
         "environment": {
           "default": {
@@ -1416,84 +2718,162 @@
       "title": "Resources",
       "type": "object"
     },
-    "Scheduler": {
+    "ResumeMode": {
+      "enum": [
+        "full",
+        "weights"
+      ],
+      "title": "ResumeMode",
+      "type": "string"
+    },
+    "RewardModeling": {
       "additionalProperties": false,
       "properties": {
-        "partition": {
+        "type": {
+          "const": "reward",
+          "description": "Train a reward model that scores responses, from preference pairs. Its model export can then reward grpo or rloo runs.",
+          "docs": "https://huggingface.co/docs/trl/main/en/reward_trainer",
+          "title": "Type",
+          "type": "string"
+        },
+        "center_rewards_coefficient": {
           "anyOf": [
             {
-              "type": "string"
+              "minimum": 0,
+              "type": "number"
             },
             {
               "type": "null"
             }
           ],
           "default": null,
-          "description": "Partition or queue.",
-          "docs": "https://slurm.schedmd.com/sbatch.html",
-          "title": "Partition"
-        },
-        "account": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Allocation account to charge.",
-          "title": "Account"
-        },
-        "qos": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Quality of service.",
-          "title": "Qos"
-        },
-        "time_limit": {
-          "anyOf": [
-            {
-              "pattern": "^(\\d+-)?\\d{1,3}:\\d{2}:\\d{2}$",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Wall-clock limit as [days-]hours:minutes:seconds.",
-          "title": "Time Limit"
-        },
-        "modules": {
-          "default": [],
-          "description": "Environment modules to load before launch.",
-          "items": {
-            "type": "string"
-          },
-          "title": "Modules",
-          "type": "array"
-        },
-        "extra_directives": {
-          "default": [],
-          "description": "Additional scheduler directives, e.g. --exclusive.",
-          "items": {
-            "type": "string"
-          },
-          "title": "Extra Directives",
-          "type": "array"
+          "description": "Penalty that keeps rewards centred on zero, e.g. 0.01.",
+          "title": "Center Rewards Coefficient"
         }
       },
-      "title": "Scheduler",
+      "required": [
+        "type"
+      ],
+      "title": "RewardModeling",
       "type": "object"
+    },
+    "Rloo": {
+      "additionalProperties": false,
+      "properties": {
+        "rewards": {
+          "description": "Reward functions; each completion's reward is their weighted sum.",
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "format": "#/$defs/FormatReward",
+                "length": "#/$defs/LengthReward",
+                "match": "#/$defs/MatchReward",
+                "model": "#/$defs/ModelReward",
+                "python": "#/$defs/PythonReward"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/LengthReward"
+              },
+              {
+                "$ref": "#/$defs/FormatReward"
+              },
+              {
+                "$ref": "#/$defs/MatchReward"
+              },
+              {
+                "$ref": "#/$defs/ModelReward"
+              },
+              {
+                "$ref": "#/$defs/PythonReward"
+              }
+            ]
+          },
+          "minItems": 1,
+          "title": "Rewards",
+          "type": "array"
+        },
+        "num_generations": {
+          "default": 8,
+          "description": "Completions sampled per prompt and compared with each other. The batch size times gradient accumulation times GPUs must be a multiple of it.",
+          "maximum": 1024,
+          "minimum": 2,
+          "title": "Num Generations",
+          "type": "integer"
+        },
+        "max_completion_length": {
+          "default": 256,
+          "description": "Most tokens generated per completion.",
+          "maximum": 1000000,
+          "minimum": 1,
+          "title": "Max Completion Length",
+          "type": "integer"
+        },
+        "temperature": {
+          "default": 1.0,
+          "description": "Sampling temperature.",
+          "exclusiveMinimum": 0,
+          "maximum": 10,
+          "title": "Temperature",
+          "type": "number"
+        },
+        "top_p": {
+          "default": 1.0,
+          "description": "Nucleus sampling probability mass.",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Top P",
+          "type": "number"
+        },
+        "beta": {
+          "default": 0.0,
+          "description": "KL penalty to the starting model. 0 needs no reference model and saves memory.",
+          "minimum": 0,
+          "title": "Beta",
+          "type": "number"
+        },
+        "epsilon": {
+          "default": 0.2,
+          "description": "Clipping range of the policy ratio.",
+          "exclusiveMaximum": 1,
+          "exclusiveMinimum": 0,
+          "title": "Epsilon",
+          "type": "number"
+        },
+        "num_iterations": {
+          "default": 1,
+          "description": "Optimization passes over each batch of generations.",
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Num Iterations",
+          "type": "integer"
+        },
+        "type": {
+          "const": "rloo",
+          "description": "REINFORCE Leave-One-Out: online RL with each completion's baseline taken from the other completions of its prompt.",
+          "docs": "https://huggingface.co/docs/trl/main/en/rloo_trainer",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rewards",
+        "type"
+      ],
+      "title": "Rloo",
+      "type": "object"
+    },
+    "ScoreMetric": {
+      "enum": [
+        "exact_match",
+        "bleu",
+        "rouge_l",
+        "regex"
+      ],
+      "title": "ScoreMetric",
+      "type": "string"
     },
     "Sft": {
       "additionalProperties": false,
@@ -1543,6 +2923,98 @@
       "title": "Simpo",
       "type": "object"
     },
+    "SlurmScheduler": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "slurm",
+          "default": "slurm",
+          "description": "Batch scheduler.",
+          "docs": "https://slurm.schedmd.com/sbatch.html",
+          "title": "Type",
+          "type": "string"
+        },
+        "partition": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9._,:@+-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Partition or queue.",
+          "docs": "https://slurm.schedmd.com/sbatch.html",
+          "title": "Partition"
+        },
+        "account": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9._,:@+-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Allocation account to charge.",
+          "title": "Account"
+        },
+        "qos": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9._,:@+-]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Quality of service.",
+          "title": "Qos"
+        },
+        "time_limit": {
+          "anyOf": [
+            {
+              "pattern": "^(\\d+-)?\\d{1,3}:\\d{2}:\\d{2}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Wall-clock limit as [days-]hours:minutes:seconds.",
+          "title": "Time Limit"
+        },
+        "modules": {
+          "default": [],
+          "description": "Environment modules to load before launch.",
+          "items": {
+            "pattern": "^[A-Za-z0-9._/+-]+$",
+            "type": "string"
+          },
+          "title": "Modules",
+          "type": "array"
+        },
+        "extra_directives": {
+          "default": [],
+          "description": "Additional sbatch options, one --option or --option=value each, e.g. --exclusive.",
+          "items": {
+            "pattern": "^--[A-Za-z][A-Za-z0-9-]*(=[A-Za-z0-9._:,/@%+=-]+)?$",
+            "type": "string"
+          },
+          "title": "Extra Directives",
+          "type": "array"
+        }
+      },
+      "title": "SlurmScheduler",
+      "type": "object"
+    },
     "Tokenizer": {
       "additionalProperties": false,
       "properties": {
@@ -1555,6 +3027,7 @@
               "type": "null"
             }
           ],
+          "browse": "directory",
           "default": null,
           "description": "Tokenizer location. Defaults to the model's own tokenizer.",
           "title": "Path"
@@ -1568,6 +3041,7 @@
               "type": "null"
             }
           ],
+          "browse": "file",
           "default": null,
           "description": "Jinja chat template, inline or as a file path. Defaults to the model's.",
           "docs": "https://huggingface.co/docs/transformers/main/en/chat_templating",
@@ -1585,9 +3059,133 @@
           "default": null,
           "description": "Padding token. Defaults to the tokenizer's, or EOS if it has none.",
           "title": "Pad Token"
+        },
+        "train": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TokenizerTraining"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Train a new tokenizer on the training data before the model is built. For models built from a configuration."
         }
       },
       "title": "Tokenizer",
+      "type": "object"
+    },
+    "TokenizerAlgorithm": {
+      "enum": [
+        "bpe",
+        "unigram",
+        "wordpiece"
+      ],
+      "title": "TokenizerAlgorithm",
+      "type": "string"
+    },
+    "TokenizerTraining": {
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": {
+          "$ref": "#/$defs/TokenizerAlgorithm",
+          "default": "bpe",
+          "description": "bpe is byte-level, as in GPT-2 and Llama 3; unigram as in T5; wordpiece as in BERT.",
+          "docs": "https://huggingface.co/docs/tokenizers/main/en/components#models"
+        },
+        "vocab_size": {
+          "default": 32000,
+          "description": "Vocabulary size to learn.",
+          "maximum": 1048576,
+          "minimum": 256,
+          "title": "Vocab Size",
+          "type": "integer"
+        },
+        "min_frequency": {
+          "default": 2,
+          "description": "Fewest occurrences for a merge or piece to be learned.",
+          "minimum": 1,
+          "title": "Min Frequency",
+          "type": "integer"
+        },
+        "max_samples": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Read at most this many training samples. Defaults to all.",
+          "title": "Max Samples"
+        },
+        "bos_token": {
+          "default": "<s>",
+          "description": "Beginning-of-sequence token.",
+          "minLength": 1,
+          "title": "Bos Token",
+          "type": "string"
+        },
+        "eos_token": {
+          "default": "</s>",
+          "description": "End-of-sequence token.",
+          "minLength": 1,
+          "title": "Eos Token",
+          "type": "string"
+        },
+        "pad_token": {
+          "default": "<pad>",
+          "description": "Padding token.",
+          "minLength": 1,
+          "title": "Pad Token",
+          "type": "string"
+        },
+        "unk_token": {
+          "default": "<unk>",
+          "description": "Unknown-character token.",
+          "minLength": 1,
+          "title": "Unk Token",
+          "type": "string"
+        },
+        "special_tokens": {
+          "default": [],
+          "description": "More tokens that are never split.",
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Special Tokens",
+          "type": "array"
+        }
+      },
+      "title": "TokenizerTraining",
+      "type": "object"
+    },
+    "TrackerPlugin": {
+      "additionalProperties": false,
+      "properties": {
+        "plugin": {
+          "description": "Name of the tracker plugin.",
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+          "title": "Plugin",
+          "type": "string"
+        },
+        "options": {
+          "additionalProperties": true,
+          "default": {},
+          "description": "Settings of the tracker plugin.",
+          "title": "Options",
+          "type": "object"
+        }
+      },
+      "required": [
+        "plugin"
+      ],
+      "title": "TrackerPlugin",
       "type": "object"
     },
     "Tracking": {
@@ -1600,9 +3198,23 @@
           "title": "Log Every",
           "type": "integer"
         },
+        "system_metrics_every": {
+          "default": 10,
+          "description": "Seconds between GPU, CPU and memory samples. 0 turns sampling off.",
+          "maximum": 3600,
+          "minimum": 0,
+          "title": "System Metrics Every",
+          "type": "integer"
+        },
+        "hash_datasets": {
+          "default": true,
+          "description": "Record a SHA-256 of every local dataset. Turn off for corpora too large to read twice; datasets with a pinned sha256 are always hashed.",
+          "title": "Hash Datasets",
+          "type": "boolean"
+        },
         "tensorboard": {
           "default": false,
-          "description": "Write TensorBoard logs.",
+          "description": "Write TensorBoard logs. Needs the tracking extra.",
           "title": "Tensorboard",
           "type": "boolean"
         },
@@ -1616,7 +3228,7 @@
             }
           ],
           "default": null,
-          "description": "Log to MLflow."
+          "description": "Log to MLflow. Needs the tracking extra."
         },
         "wandb": {
           "anyOf": [
@@ -1628,7 +3240,16 @@
             }
           ],
           "default": null,
-          "description": "Log to Weights & Biases."
+          "description": "Log to Weights & Biases. Needs the tracking extra."
+        },
+        "plugins": {
+          "default": [],
+          "description": "Tracker plugins that receive every metric.",
+          "items": {
+            "$ref": "#/$defs/TrackerPlugin"
+          },
+          "title": "Plugins",
+          "type": "array"
         }
       },
       "title": "Tracking",
@@ -1646,9 +3267,12 @@
             "mapping": {
               "continued_pretrain": "#/$defs/ContinuedPretrain",
               "dpo": "#/$defs/Dpo",
+              "grpo": "#/$defs/Grpo",
               "kto": "#/$defs/Kto",
               "orpo": "#/$defs/Orpo",
               "pretrain": "#/$defs/Pretrain",
+              "reward": "#/$defs/RewardModeling",
+              "rloo": "#/$defs/Rloo",
               "sft": "#/$defs/Sft",
               "simpo": "#/$defs/Simpo"
             },
@@ -1675,6 +3299,15 @@
             },
             {
               "$ref": "#/$defs/Simpo"
+            },
+            {
+              "$ref": "#/$defs/RewardModeling"
+            },
+            {
+              "$ref": "#/$defs/Grpo"
+            },
+            {
+              "$ref": "#/$defs/Rloo"
             }
           ],
           "title": "Objective"
@@ -1696,6 +3329,20 @@
         "memory": {
           "$ref": "#/$defs/Memory",
           "description": "Memory-saving techniques."
+        },
+        "engine": {
+          "default": "transformers",
+          "description": "Training engine: transformers (built in, Hugging Face Transformers and TRL), torchtitan, megatron, or an installed engine plugin.",
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+          "title": "Engine",
+          "type": "string"
+        },
+        "engine_options": {
+          "additionalProperties": true,
+          "default": {},
+          "description": "Settings of the engine, other than transformers.",
+          "title": "Engine Options",
+          "type": "object"
         }
       },
       "title": "Training",
@@ -1730,6 +3377,22 @@
         }
       },
       "title": "ValidationSplit",
+      "type": "object"
+    },
+    "VllmExport": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "vllm",
+          "description": "Write a script that serves the model with vLLM.",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "title": "VllmExport",
       "type": "object"
     },
     "WandbTracking": {
@@ -1859,6 +3522,10 @@
     "tracking": {
       "$ref": "#/$defs/Tracking",
       "description": "Experiment tracking."
+    },
+    "notifications": {
+      "$ref": "#/$defs/Notifications",
+      "description": "Who is told when the run ends."
     }
   },
   "required": [

@@ -1,0 +1,54 @@
+apiVersion: nebulith/v1
+kind: TrainingJob
+
+metadata:
+  name: llama3-8b-torchtitan
+  tags: [pretrain, torchtitan, slurm]
+
+model:
+  source: hf
+  id: meta-llama/Llama-3.1-8B
+
+tokenizer:
+  path: /shared/models/llama3-tokenizer
+
+data:
+  schema: text
+  train:
+    - path: /shared/datasets/c4
+      format: text
+  preprocessing:
+    max_seq_length: 8192
+
+training:
+  objective: pretrain
+  adapter:
+    type: none
+  hyperparameters:
+    max_steps: 10000
+    learning_rate: 3.0e-4
+    warmup_steps: 200
+    per_device_batch_size: 1
+  precision: bf16
+  engine: torchtitan
+  engine_options:
+    model: llama3
+    flavor: 8B
+    dataset: c4
+    tensor_parallel_degree: 2
+    compile: true
+
+checkpointing:
+  strategy: steps
+  every: 500
+  keep_last: 3
+
+resources:
+  target: cluster
+  nodes: 4
+  gpus_per_node: 8
+  distribution: fsdp
+  scheduler:
+    type: slurm
+    partition: gpu
+    time_limit: "48:00:00"

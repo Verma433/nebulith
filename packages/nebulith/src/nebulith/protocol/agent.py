@@ -1,5 +1,6 @@
 from datetime import datetime
-from typing import Any, Self
+from enum import StrEnum
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -33,6 +34,17 @@ class AgentInfo(WireModel):
     runs_root: str
 
 
+class InstalledPlugin(WireModel):
+    group: str
+    name: str
+    target: str
+    builtin: bool
+    distribution: str | None = None
+    version: str | None = None
+    description: str = ""
+    error: str | None = None
+
+
 class RunSubmission(WireModel):
     run_id: str = Field(pattern=RUN_ID_PATTERN)
     spec: dict[str, Any]
@@ -46,6 +58,18 @@ class AgentRun(WireModel):
     state: RunState
     pid: int | None = None
     cancel_requested: bool = False
+    pause_requested: bool = False
+
+
+class FileScope(StrEnum):
+    CHECKPOINTS = "checkpoints"
+    OUTPUTS = "outputs"
+
+
+class RunUsage(WireModel):
+    bytes: int = Field(description="Disk space of the run folder and its outputs.")
+    files: int
+    checkpoint_bytes: int = Field(description="Part of bytes taken by training checkpoints.")
 
 
 class EventPage(WireModel):
@@ -56,3 +80,18 @@ class EventPage(WireModel):
 class LogTail(WireModel):
     text: str
     size: int
+
+
+class CheckpointKind(StrEnum):
+    CHECKPOINT = "checkpoint"
+    ARTIFACT = "artifact"
+
+
+class CheckpointInfo(WireModel):
+    name: str
+    path: str
+    kind: CheckpointKind
+    step: int | None = None
+    weights: Literal["adapter", "full"]
+    size_bytes: int
+    modified_at: datetime

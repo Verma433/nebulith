@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Nebulith",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "identifier": "dev.nebulith.desktop",
   "build": {
     "frontendDist": "../../web/dist",
@@ -31,7 +31,30 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
+    "targets": [
+      "nsis",
+      "msi"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "publisher": "Nebulith contributors",
+    "copyright": "Copyright 2026 Nebulith contributors. Apache-2.0.",
+    "category": "DeveloperTool",
+    "shortDescription": "Train and fine-tune LLMs on your own data and hardware",
+    "license": "Apache-2.0",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      },
+      "wix": {
+        "language": "en-US"
+      }
+    }
   }
 }

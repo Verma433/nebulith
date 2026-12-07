@@ -6,6 +6,7 @@ Run with --check to fail when the committed files are out of date.
 import argparse
 import json
 import sys
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -13,9 +14,21 @@ from typing import Any
 from nebulith.server.openapi import openapi_document
 from nebulith.spec import job_spec_schema
 
-LIB = Path(__file__).resolve().parents[1] / "apps" / "web" / "src" / "lib"
+ROOT = Path(__file__).resolve().parents[1]
+LIB = ROOT / "apps" / "web" / "src" / "lib"
+PYPROJECT = ROOT / "packages" / "nebulith" / "pyproject.toml"
+
+
+def api_document() -> dict[str, Any]:
+    """The OpenAPI document, versioned from pyproject.toml rather than the installed metadata."""
+    document = openapi_document()
+    project = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
+    document["info"]["version"] = project["project"]["version"]
+    return document
+
+
 OUTPUTS: dict[Path, Callable[[], dict[str, Any]]] = {
-    LIB / "api" / "openapi.json": openapi_document,
+    LIB / "api" / "openapi.json": api_document,
     LIB / "spec" / "job-spec.schema.json": job_spec_schema,
 }
 

@@ -4,6 +4,7 @@ from nebulith.hardware.estimator import GIB, MemoryEstimate, estimate_memory, tr
 from nebulith.hardware.probe import probe
 from nebulith.hardware.profile import ModelProfile, ProfileError, load_profile
 from nebulith.hardware.report import estimate_report
+from nebulith.hardware.throughput import ThroughputEstimate, estimate_throughput
 from nebulith.protocol.estimate import AdviceLevel
 from nebulith.protocol.hardware import (
     Accelerator,
@@ -28,10 +29,12 @@ __all__ = [
     "MemoryInfo",
     "ModelProfile",
     "ProfileError",
+    "ThroughputEstimate",
     "advise",
     "capabilities",
     "estimate_memory",
     "estimate_report",
+    "estimate_throughput",
     "load_profile",
     "probe",
     "trainable_parameters",

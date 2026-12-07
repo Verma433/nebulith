@@ -12,6 +12,7 @@ class RunStatus(StrEnum):
     QUEUED = "queued"
     PROVISIONING = "provisioning"
     RUNNING = "running"
+    PAUSED = "paused"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     CANCELLED = "cancelled"
@@ -38,6 +39,7 @@ class RunState(BaseModel):
     step: int | None = None
     max_steps: int | None = None
     error: str | None = None
+    restarts: int = 0
 
     @property
     def terminal(self) -> bool:
@@ -53,7 +55,13 @@ class RunState(BaseModel):
             changes["step"] = event.step
         match event.type:
             case EventType.RUN_STARTED:
-                changes |= {"status": RunStatus.RUNNING, "started_at": event.ts}
+                changes |= {"status": RunStatus.RUNNING, "started_at": self.started_at or event.ts}
+            case EventType.RUN_PAUSED:
+                changes["status"] = RunStatus.PAUSED
+            case EventType.RUN_RESUMED:
+                changes["status"] = RunStatus.RUNNING
+            case EventType.RUN_RESTARTING:
+                changes |= {"status": RunStatus.QUEUED, "restarts": self.restarts + 1}
             case EventType.TRAIN_STARTED:
                 changes["max_steps"] = event.data.get("max_steps")
             case outcome if outcome in _OUTCOMES:

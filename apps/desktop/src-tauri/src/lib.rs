@@ -1,5 +1,7 @@
 mod control_plane;
+mod runtime;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,7 +22,11 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let plane = ControlPlane::new(app.path().app_local_data_dir()?);
+            let state_dir = match std::env::var_os(runtime::DESKTOP_DIR_ENV) {
+                Some(dir) => PathBuf::from(dir),
+                None => app.path().app_local_data_dir()?,
+            };
+            let plane = ControlPlane::new(state_dir, app.path().resource_dir().ok());
             plane.supervise();
             app.manage(plane);
             Ok(())

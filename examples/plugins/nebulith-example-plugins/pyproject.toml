@@ -1,0 +1,26 @@
+[project]
+name = "nebulith-example-plugins"
+version = "1.0.0"
+description = "Example Nebulith plugins: one per extension point"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+dependencies = ["nebulith>=1.0"]
+
+[project.entry-points."nebulith.data_loaders"]
+sqlite = "nebulith_example_plugins:SqliteLoader"
+
+[project.entry-points."nebulith.exporters"]
+checksums = "nebulith_example_plugins:ChecksumExporter"
+
+[project.entry-points."nebulith.trackers"]
+csv = "nebulith_example_plugins:CsvTracker"
+
+[project.entry-points."nebulith.schedulers"]
+background = "nebulith_example_plugins:BackgroundScheduler"
+
+[project.entry-points."nebulith.providers"]
+loopback = "nebulith_example_plugins:LoopbackProvider"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

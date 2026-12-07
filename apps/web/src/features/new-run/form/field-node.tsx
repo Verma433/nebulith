@@ -1,4 +1,4 @@
-import { ExternalLink, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ExternalLink, FolderOpen, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
@@ -94,6 +94,8 @@ function ScalarField({ path, required, floor, field }: NodeProps & { field: Fiel
   const label = humanize(String(path.at(-1)));
   const issues = form.issues.get(issuePath(path)) ?? [];
   const isNull = value === null && field.info.nullable && field.info.default !== null;
+  const browse = field.kind === "text" ? field.info.browse : undefined;
+  const picker = form.extensions?.browse;
 
   function commit(next: unknown) {
     const removable =
@@ -112,19 +114,39 @@ function ScalarField({ path, required, floor, field }: NodeProps & { field: Fiel
       onReset={() => form.unset(path, floor)}
       controlId={id}
       extra={
-        field.info.nullable && field.info.default !== null && field.info.hasDefault ? (
-          <label className="inline-flex items-center gap-1.5 text-xs text-muted">
-            <input
-              type="checkbox"
-              className="accent-[var(--accent)]"
-              checked={isNull}
-              onChange={(event) =>
-                event.target.checked ? form.set(path, null) : form.unset(path, floor)
+        <>
+          {browse && picker && (
+            <Button
+              size="icon"
+              className="h-9 w-9"
+              aria-label={`Browse for ${label.toLowerCase()}`}
+              title={browse === "directory" ? "Choose a folder" : "Choose a file"}
+              disabled={isNull}
+              onClick={() =>
+                picker({
+                  kind: browse,
+                  value: typeof value === "string" ? value : undefined,
+                  onPick: commit,
+                })
               }
-            />
-            null
-          </label>
-        ) : null
+            >
+              <FolderOpen />
+            </Button>
+          )}
+          {field.info.nullable && field.info.default !== null && field.info.hasDefault && (
+            <label className="inline-flex items-center gap-1.5 text-xs text-muted">
+              <input
+                type="checkbox"
+                className="accent-[var(--accent)]"
+                checked={isNull}
+                onChange={(event) =>
+                  event.target.checked ? form.set(path, null) : form.unset(path, floor)
+                }
+              />
+              null
+            </label>
+          )}
+        </>
       }
     >
       {renderControl({
@@ -424,6 +446,7 @@ function UnionField({
           ))}
         </Select>
       </FieldRow>
+      {form.extensions?.after?.(path)}
       {rest.length > 0 && (
         <div className="mb-2 border-l-2 border-accent/30 pl-4">
           <FormContext.Provider value={scoped}>
@@ -460,10 +483,11 @@ function ListField({ path, field }: NodeProps & { field: Extract<Field, { kind: 
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: items have no identity beyond position
             <div key={index} className="rounded-md border border-line bg-canvas/50 px-3 pb-1">
-              <div className="flex items-center justify-between pt-2">
-                <span className="text-xs font-medium text-muted">
+              <div className="flex items-center justify-between gap-2 pt-2">
+                <span className="mr-auto text-xs font-medium text-muted">
                   {humanize(noun)} {index + 1}
                 </span>
+                {form.extensions?.itemActions?.(itemPath)}
                 <Button
                   size="sm"
                   variant="ghost"

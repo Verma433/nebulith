@@ -1,11 +1,12 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useCallback, useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Issue, Spec } from "@/lib/api/types";
 import jobSchema from "@/lib/spec/job-spec.schema.json";
 import { type Path, setAt, unsetAt } from "@/lib/spec/paths";
 import type { JsonSchema } from "@/lib/spec/schema";
+import type { FormExtensions } from "./context";
 import { SpecForm } from "./spec-form";
 
 const START: Spec = {
@@ -18,7 +19,15 @@ const START: Spec = {
 
 let latest: Spec = START;
 
-function Harness({ issues = [], initial = START }: { issues?: Issue[]; initial?: Spec }) {
+function Harness({
+  issues = [],
+  initial = START,
+  extensions,
+}: {
+  issues?: Issue[];
+  initial?: Spec;
+  extensions?: FormExtensions;
+}) {
   const [spec, setSpec] = useState<Spec>(initial);
   const [collapsed, setCollapsed] = useState<string[]>([]);
   latest = spec;
@@ -45,6 +54,7 @@ function Harness({ issues = [], initial = START }: { issues?: Issue[]; initial?:
       }
       onSet={onSet}
       onUnset={onUnset}
+      extensions={extensions}
     />
   );
 }
@@ -139,5 +149,36 @@ describe("SpecForm", () => {
     await act(async () => fireEvent.click(header));
     expect(header).toHaveAttribute("aria-expanded", "false");
     expect(document.getElementById("field-tracking.log_every")).toBeNull();
+  });
+
+  it("offers a file browser for path fields and writes the pick", async () => {
+    const browse = vi.fn<NonNullable<FormExtensions["browse"]>>();
+    render(<Harness extensions={{ browse }} />);
+
+    await userEvent.click(
+      within(row("data.train[0].path")).getByRole("button", { name: "Browse for path" }),
+    );
+    expect(browse).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "file", value: "/data/train.jsonl" }),
+    );
+    act(() => browse.mock.calls[0]?.[0].onPick("/data/other.jsonl"));
+
+    expect(within(row("data.train[0].path")).getByRole("textbox")).toHaveValue("/data/other.jsonl");
+  });
+
+  it("renders extension content for list items, unions and sections", () => {
+    render(
+      <Harness
+        extensions={{
+          itemActions: (path) => <span>actions for {path.join(".")}</span>,
+          after: (path) => (path.join(".") === "model" ? <span>after model</span> : null),
+          sectionEnd: (section) => (section === "metadata" ? <span>end of metadata</span> : null),
+        }}
+      />,
+    );
+
+    expect(screen.getByText("actions for data.train.0")).toBeInTheDocument();
+    expect(screen.getByText("after model")).toBeInTheDocument();
+    expect(screen.getAllByText("end of metadata")).toHaveLength(1);
   });
 });

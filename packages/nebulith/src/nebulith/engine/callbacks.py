@@ -1,8 +1,10 @@
 import math
 import time
+from pathlib import Path
 from typing import Any, override
 
 import torch
+import torch.distributed as dist
 from transformers import TrainerCallback, TrainerControl, TrainerState, TrainingArguments
 
 from nebulith.engine.models import parameter_counts
@@ -40,6 +42,7 @@ class EventCallback(TrainerCallback):
                 "world_size": args.world_size,
             },
         )
+        self._last_tokens = int(getattr(state, "num_input_tokens_seen", 0) or 0)
         self._last_time = time.perf_counter()
 
     @override
@@ -161,15 +164,52 @@ class EarlyStoppingCallback(TrainerCallback):
         return value > self._best + delta
 
 
-def training_callbacks(job: TrainingJob, events: EventSink) -> list[TrainerCallback]:
+class PauseCallback(TrainerCallback):
+    """Saves a checkpoint and stops when the agent asks for a pause or the scheduler for room."""
+
+    def __init__(self, request: Path, preempt: Path | None = None) -> None:
+        self._request = request
+        self._preempt = preempt
+        self.requested = False
+        self.preempted = False
+
+    @override
+    def on_step_end(
+        self,
+        args: TrainingArguments,
+        state: TrainerState,
+        control: TrainerControl,
+        **kwargs: Any,
+    ) -> None:
+        preempted = self._preempt is not None and self._preempt.exists()
+        if self.requested or not _agreed(self._request.exists() or preempted, args.device):
+            return
+        self.requested = True
+        self.preempted = preempted
+        control.should_save = True
+        control.should_training_stop = True
+
+
+def training_callbacks(
+    job: TrainingJob, events: EventSink, pause: PauseCallback
+) -> list[TrainerCallback]:
     callbacks: list[TrainerCallback] = [
-        EventCallback(events, perplexity="perplexity" in job.evaluation.metrics)
+        EventCallback(events, perplexity="perplexity" in job.evaluation.metrics),
+        pause,
     ]
     if job.checkpointing.strategy is CheckpointStrategy.MINUTES:
         callbacks.append(TimedCheckpointCallback(job.checkpointing.every))
     if job.early_stopping is not None:
         callbacks.append(EarlyStoppingCallback(job.early_stopping, events))
     return callbacks
+
+
+def _agreed(flag: bool, device: torch.device) -> bool:
+    if not (dist.is_available() and dist.is_initialized()):
+        return flag
+    vote = torch.tensor([int(flag)], device=device)
+    dist.all_reduce(vote, op=dist.ReduceOp.MAX)
+    return bool(vote.item())
 
 
 def _finite(value: float) -> float | None:

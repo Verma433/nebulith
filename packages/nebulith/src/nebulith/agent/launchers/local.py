@@ -9,6 +9,7 @@ from pathlib import Path
 
 import psutil
 
+from nebulith.agent.launchers.container import container_command
 from nebulith.common.ids import new_id
 from nebulith.common.runs import RunDirectory, default_runs_root
 from nebulith.events import Event, EventTail, EventType, EventWriter, read_events
@@ -17,6 +18,7 @@ from nebulith.spec import TrainingJob, dumps_spec
 from nebulith.spec.resources import ContainerEnvironment, ExistingEnvironment, ManagedEnvironment
 
 RUNNER_MODULE = "nebulith.engine.runner"
+_HANDED_OVER = frozenset({EventType.RUN_PAUSED, EventType.RUN_RESTARTING})
 CANCEL_GRACE_SECONDS = 30.0
 
 
@@ -47,14 +49,14 @@ class LocalRun:
 
     def follow(self, interval: float = 0.5) -> Iterator[Event]:
         tail = EventTail(self.directory.events)
-        terminal = False
+        settled = False
         while True:
             exited = self.process.poll() is not None
             for event in tail.poll():
-                terminal = terminal or event.terminal
+                settled = event.terminal or event.type in _HANDED_OVER
                 yield event
             if exited:
-                if not terminal:
+                if not settled:
                     yield self._record_exit()
                 return
             time.sleep(interval)
@@ -89,14 +91,19 @@ class LocalLauncher:
         directory.hardware.write_text(snapshot.model_dump_json(indent=2), encoding="utf-8")
         return directory
 
-    def start(self, job: TrainingJob, directory: RunDirectory) -> LocalRun:
-        command = launch_command(job, directory, python=interpreter(job), runner=self._runner)
+    def start(
+        self, job: TrainingJob, directory: RunDirectory, *, resume_from: str | None = None
+    ) -> LocalRun:
+        environment = runner_environment(job, os.environ)
+        command = launch_command(
+            job, directory, python=interpreter(job), runner=self._runner, resume_from=resume_from
+        )
         with directory.log_file.open("ab") as log:
             process = subprocess.Popen(  # noqa: S603
-                command,
+                container_command(job, directory, command, environment),
                 stdout=log,
                 stderr=subprocess.STDOUT,
-                env=runner_environment(job, os.environ),
+                env=environment,
                 cwd=directory.root,
             )
         record_process(directory, process.pid)
@@ -132,14 +139,23 @@ def interpreter(job: TrainingJob) -> str:
             return sys.executable
         case ExistingEnvironment(python=python):
             return python
-        case ContainerEnvironment():
-            raise LaunchError("container environments need an agent with a container runtime")
+        case ContainerEnvironment(python=python):
+            if sys.platform != "linux":
+                raise LaunchError("container environments need a Linux compute target")
+            return python
 
 
 def launch_command(
-    job: TrainingJob, directory: RunDirectory, *, python: str, runner: str = RUNNER_MODULE
+    job: TrainingJob,
+    directory: RunDirectory,
+    *,
+    python: str,
+    runner: str = RUNNER_MODULE,
+    resume_from: str | None = None,
 ) -> list[str]:
     arguments = ["-m", runner, "--run-dir", str(directory.root)]
+    if resume_from is not None:
+        arguments += ["--resume-from", resume_from]
     gpus = job.resources.gpus_per_node
     if gpus > 1:
         return [

@@ -1,0 +1,54 @@
+apiVersion: nebulith/v1
+kind: TrainingJob
+
+metadata:
+  name: t5-summaries
+  tags: [seq2seq, lora, pbs]
+
+model:
+  source: hf
+  id: google-t5/t5-base
+  architecture: seq2seq
+  dtype: bfloat16
+
+data:
+  schema: prompt_completion
+  train:
+    - path: /scratch/datasets/summaries/train.jsonl
+      format: jsonl
+      columns:
+        prompt: article
+        completion: summary
+  validation:
+    split_ratio: 0.05
+  preprocessing:
+    max_seq_length: 1024
+
+training:
+  objective: sft
+  adapter:
+    type: lora
+    r: 16
+    target_modules: [q, v]
+  hyperparameters:
+    epochs: 3
+    learning_rate: 3.0e-4
+    per_device_batch_size: 8
+  precision: bf16
+
+resources:
+  target: hpc-login
+  gpus_per_node: 1
+  scheduler:
+    type: pbs
+    queue: gpu
+    time_limit: "08:00:00"
+    modules: [cuda/12.4]
+  environment:
+    type: existing
+    python: /scratch/envs/nebulith/bin/python
+
+output:
+  exports:
+    - type: adapter
+    - type: merged

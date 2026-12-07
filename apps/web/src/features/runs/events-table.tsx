@@ -13,6 +13,7 @@ const TONES: Partial<Record<EventType, Tone>> = {
   "run.finished": "ok",
   "run.failed": "bad",
   "run.cancelled": "neutral",
+  "run.restarting": "warn",
 };
 
 const LIMIT = 500;

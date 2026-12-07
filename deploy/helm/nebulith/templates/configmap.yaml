@@ -1,0 +1,15 @@
+{{- if .Values.auth.config }}
+{{- $config := deepCopy .Values.auth.config }}
+{{- if and .Values.publicUrl (not (hasKey $config "public_url")) }}
+{{- $_ := set $config "public_url" .Values.publicUrl }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "nebulith.fullname" . }}-auth
+  labels:
+    {{- include "nebulith.labels" . | nindent 4 }}
+data:
+  auth.yaml: |
+    {{- toYaml $config | nindent 4 }}
+{{- end }}

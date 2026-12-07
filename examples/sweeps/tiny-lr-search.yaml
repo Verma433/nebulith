@@ -1,0 +1,14 @@
+apiVersion: nebulith/v1
+kind: Sweep
+name: tiny-lr-search
+base: ../specs/pretrain-tiny-cpu.yaml
+method: random
+trials: 4
+seed: 0
+parameters:
+  - path: training.hyperparameters.learning_rate
+    min: 1.0e-4
+    max: 1.0e-2
+    scale: log
+  - path: training.hyperparameters.warmup_ratio
+    values: [0.0, 0.1]

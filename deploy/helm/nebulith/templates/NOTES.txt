@@ -1,0 +1,24 @@
+Nebulith {{ .Chart.AppVersion }} is starting in multi-user mode.
+
+1. Create the first administrator:
+
+   kubectl exec -it -n {{ .Release.Namespace }} deploy/{{ include "nebulith.fullname" . }} -- \
+     nebulith users add admin --role admin
+
+2. Open Nebulith:
+{{- if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+   https://{{ .host }}
+{{- end }}
+{{- else }}
+   kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "nebulith.fullname" . }} 8470:{{ .Values.service.port }}
+   then http://127.0.0.1:8470 (sign-in cookies need HTTPS anywhere but localhost)
+{{- end }}
+{{- if not .Values.persistence.enabled }}
+
+WARNING: persistence is off. Accounts, runs and the audit log are lost when the pod restarts.
+{{- end }}
+{{- if not (or .Values.database.url .Values.database.existingSecret) }}
+
+The database is SQLite on the data volume. Set database.url or database.existingSecret to use PostgreSQL.
+{{- end }}

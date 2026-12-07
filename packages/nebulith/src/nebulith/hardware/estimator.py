@@ -6,11 +6,11 @@ from nebulith.spec.model import AttentionImplementation
 from nebulith.spec.resources import DeepSpeed, Distribution, Fsdp, FsdpSharding, Resources
 from nebulith.spec.training import (
     PAIRED_PREFERENCE_OBJECTIVES,
-    REFERENCE_MODEL_OBJECTIVES,
     Adapter,
     AdapterType,
     Optimizer,
     Precision,
+    uses_reference_model,
 )
 
 GIB = 1024**3
@@ -65,7 +65,7 @@ def estimate_memory(job: TrainingJob, profile: ModelProfile) -> MemoryEstimate:
     else:
         weights = total * model.dtype.bytes
         trainable_bytes = model.dtype.bytes
-        if training.objective.type in REFERENCE_MODEL_OBJECTIVES:
+        if uses_reference_model(training.objective):
             weights *= 2
 
     gradients = trainable * trainable_bytes

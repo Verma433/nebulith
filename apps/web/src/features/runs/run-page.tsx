@@ -1,38 +1,77 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronRight, Copy, FileDown, Repeat, Square } from "lucide-react";
+import {
+  ChevronRight,
+  Copy,
+  FileDown,
+  MessagesSquare,
+  Pause,
+  Play,
+  Repeat,
+  RotateCcw,
+  Square,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { buttonClass } from "@/components/ui/button-styles";
 import { Callout } from "@/components/ui/callout";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { CopyButton, EmptyState, PageHeader, Spinner, Stat } from "@/components/ui/misc";
 import { Progress } from "@/components/ui/progress";
 import { Tabs } from "@/components/ui/tabs";
 import { useDraft } from "@/features/new-run/draft";
+import { hours } from "@/features/quotas/quota";
+import { useAccess } from "@/features/session/use-access";
 import { errorMessage } from "@/lib/api/errors";
-import { keys, useCancelRun, useRun } from "@/lib/api/hooks";
-import { isTerminal, type Run, type RunEvent } from "@/lib/api/types";
+import {
+  keys,
+  useCancelRun,
+  usePauseRun,
+  usePrioritizeRun,
+  useRestartRun,
+  useResumeRun,
+  useRun,
+  useRuns,
+} from "@/lib/api/hooks";
+import {
+  type Checkpoint,
+  isTerminal,
+  type Run,
+  type RunDetail,
+  type RunEvent,
+} from "@/lib/api/types";
 import { download } from "@/lib/download";
 import { bytes, count, duration, elapsed, metric, relative, timestamp } from "@/lib/format";
 import { fromYaml } from "@/lib/spec/yaml";
 import { useNow } from "@/lib/use-now";
+import { CheckpointList, ResumeDialog } from "./checkpoints";
+import { remaining } from "./eta";
 import { EventsTable } from "./events-table";
+import { LinkedRuns, ParentLink } from "./lineage";
 import { LogViewer } from "./log-viewer";
 import { MetricChart } from "./metric-chart";
 import {
   aligned,
   chartsFor,
   collectMetrics,
+  collectSystem,
   finalMetrics,
   latest,
   SERIES_COLORS,
   type Series,
 } from "./metrics";
+import { runPackages } from "./packages";
+import { ProvenancePanel } from "./provenance";
+import { queuePosition, validPriority } from "./queue";
+import { restartSummary } from "./restarts";
 import { progressTone, StatusBadge } from "./status";
+import { StorageCard } from "./storage-card";
+import { SystemChartGrid, SystemPanel } from "./system";
 import { useRunStream } from "./use-run-stream";
 
-type Tab = "overview" | "logs" | "events" | "spec";
+type Tab = "overview" | "logs" | "events" | "spec" | "provenance";
 
 export function RunPage({ runId }: { runId: string }) {
   const detail = useRun(runId);
@@ -41,12 +80,26 @@ export function RunPage({ runId }: { runId: string }) {
   const navigate = useNavigate();
   const replaceDraft = useDraft((state) => state.replace);
   const cancel = useCancelRun(runId);
+  const pause = usePauseRun(runId);
+  const resume = useResumeRun(runId);
+  const restart = useRestartRun(runId);
+  const access = useAccess();
   const [tab, setTab] = useState<Tab>("overview");
 
   const run: Run | undefined = stream.run ?? detail.data;
-  const live = run != null && !isTerminal(run.status);
+  const status = run?.status;
+  const live = status != null && !isTerminal(status) && status !== "paused";
   const now = useNow(live);
   const series = useMemo(() => collectMetrics(stream.events), [stream.events]);
+  const logged = useMemo(
+    () => stream.events.filter((event) => event.type !== "system"),
+    [stream.events],
+  );
+  const resetPause = pause.reset;
+
+  useEffect(() => {
+    if (status !== "running") resetPause();
+  }, [status, resetPause]);
 
   useEffect(() => {
     if (stream.state !== "ended" || !stream.run) return;
@@ -67,12 +120,22 @@ export function RunPage({ runId }: { runId: string }) {
   }
 
   const spec = detail.data.spec;
+  const control = access.canChange(run.project, run.owner);
+  const contribute = access.canContribute(run.project);
+  const pausing = pause.isPending || (pause.isSuccess && run.status === "running");
+  const actionError = [cancel, pause, resume, restart].find((action) => action.isError)?.error;
 
   function rerun() {
     const parsed = fromYaml(spec);
-    if (!parsed.ok) return;
-    replaceDraft(parsed.spec);
+    if (!parsed.ok || !run) return;
+    replaceDraft(parsed.spec, { id: run.id, relation: "rerun", checkpoint: null }, run.target);
     void navigate({ to: "/new" });
+  }
+
+  function startAgain() {
+    restart.mutate(undefined, {
+      onSuccess: (created) => void navigate({ to: "/runs/$runId", params: { runId: created.id } }),
+    });
   }
 
   return (
@@ -97,31 +160,96 @@ export function RunPage({ runId }: { runId: string }) {
             <code className="font-mono text-xs">{run.id}</code>
             <span aria-hidden>·</span>
             <span>on {run.target}</span>
+            {run.project && (
+              <>
+                <span aria-hidden>·</span>
+                <span>
+                  in{" "}
+                  <Link
+                    to="/projects/$name"
+                    params={{ name: run.project }}
+                    className="text-accent hover:underline"
+                  >
+                    {run.project}
+                  </Link>
+                </span>
+              </>
+            )}
+            {run.owner && (
+              <>
+                <span aria-hidden>·</span>
+                <span>by {run.owner}</span>
+              </>
+            )}
             <span aria-hidden>·</span>
             <span title={timestamp(run.created_at)}>created {relative(run.created_at, now)}</span>
+            {run.parent && (
+              <>
+                <span aria-hidden>·</span>
+                <ParentLink parent={run.parent} />
+              </>
+            )}
           </span>
         }
         actions={
           <>
-            {live && (
+            {control && run.status === "running" && (
+              <Button onClick={() => pause.mutate()} disabled={pausing}>
+                <Pause />
+                {pausing ? "Pausing…" : "Pause"}
+              </Button>
+            )}
+            {control && run.status === "paused" && (
+              <Button variant="primary" onClick={() => resume.mutate()} disabled={resume.isPending}>
+                <Play />
+                Resume
+              </Button>
+            )}
+            {control && !isTerminal(run.status) && (
               <Button variant="danger" onClick={() => cancel.mutate()} disabled={cancel.isPending}>
                 <Square />
                 Cancel
               </Button>
             )}
-            <Button onClick={rerun}>
-              <Repeat />
-              Edit and re-run
-            </Button>
+            {contribute && isTerminal(run.status) && (
+              <Button onClick={startAgain} disabled={restart.isPending}>
+                <RotateCcw />
+                Restart
+              </Button>
+            )}
+            {contribute && (
+              <Link
+                to="/runs/$runId/playground"
+                params={{ runId: run.id }}
+                className={buttonClass()}
+              >
+                <MessagesSquare />
+                Playground
+              </Link>
+            )}
+            {contribute && (
+              <Button onClick={rerun}>
+                <Repeat />
+                Edit and re-run
+              </Button>
+            )}
           </>
         }
       />
 
-      {cancel.isError && (
-        <Callout tone="bad" title="Cancel failed" className="mb-4">
-          {errorMessage(cancel.error)}
+      {actionError && (
+        <Callout tone="bad" title="The action failed" className="mb-4">
+          {errorMessage(actionError)}
         </Callout>
       )}
+      {pausing && (
+        <Callout tone="info" title="Pausing" className="mb-4">
+          The runner saves a checkpoint at the end of the current step, then stops.
+        </Callout>
+      )}
+      <Waiting run={run} editable={control} />
+      <Paused run={run} events={stream.events} />
+      <Restarts run={run} events={stream.events} />
       {stream.state === "rejected" && (
         <Callout tone="warn" title="Live updates are unavailable" className="mb-4">
           The server refused the event stream. Reconnect from Settings if the token changed.
@@ -142,18 +270,136 @@ export function RunPage({ runId }: { runId: string }) {
             value: "events",
             label: (
               <>
-                Events <span className="tabular text-xs text-faint">{stream.events.length}</span>
+                Events <span className="tabular text-xs text-faint">{logged.length}</span>
               </>
             ),
           },
           { value: "spec", label: "Spec" },
+          { value: "provenance", label: "Reproducibility" },
         ]}
       />
-      {tab === "overview" && <Overview run={run} series={series} events={stream.events} />}
+      {tab === "overview" && (
+        <Overview
+          run={run}
+          detail={detail.data}
+          series={series}
+          events={stream.events}
+          now={now}
+          editable={control}
+        />
+      )}
       {tab === "logs" && <LogViewer runId={run.id} live={live} />}
-      {tab === "events" && <EventsTable events={stream.events} />}
+      {tab === "events" && <EventsTable events={logged} />}
       {tab === "spec" && <SpecView name={run.name} spec={spec} />}
+      {tab === "provenance" && <ProvenancePanel run={run} events={stream.events} />}
     </div>
+  );
+}
+
+function Waiting({ run, editable }: { run: Run; editable: boolean }) {
+  const runs = useRuns();
+  const prioritize = usePrioritizeRun(run.id);
+  const [text, setText] = useState(String(run.priority ?? 0));
+  if (!run.waiting) return null;
+  const position = queuePosition(run, runs.data ?? [run]);
+  const priority = validPriority(text);
+  const held = run.hold_reason;
+  return (
+    <Callout
+      tone={held ? "warn" : "info"}
+      title={held ? "Held back by a quota" : `Waiting for a free slot on ${run.target}`}
+      className="mb-4"
+    >
+      {held ? (
+        <p>
+          {held.charAt(0).toUpperCase() + held.slice(1)}. It starts once the quota allows it and the
+          target has a free slot.
+        </p>
+      ) : (
+        <p>
+          {position === 1 ? "Next in the queue." : `Position ${position} in the queue.`} It starts
+          when a run on this target finishes, pauses or is cancelled.
+        </p>
+      )}
+      {editable && (
+        <form
+          className="mt-2 flex items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (priority !== null) prioritize.mutate(priority);
+          }}
+        >
+          <label htmlFor="queue-priority" className="text-xs text-muted">
+            Priority
+          </label>
+          <Input
+            id="queue-priority"
+            inputMode="numeric"
+            className="h-7 w-20 text-right"
+            aria-invalid={priority === null}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
+          <Button
+            size="sm"
+            type="submit"
+            disabled={priority === null || priority === run.priority || prioritize.isPending}
+          >
+            Set
+          </Button>
+          {prioritize.error && (
+            <span className="text-xs text-bad">{errorMessage(prioritize.error)}</span>
+          )}
+        </form>
+      )}
+    </Callout>
+  );
+}
+
+function Paused({ run, events }: { run: Run; events: readonly RunEvent[] }) {
+  if (run.status !== "paused") return null;
+  const paused = events.findLast((event) => event.type === "run.paused");
+  const checkpoint = (paused?.data as { checkpoint?: string } | undefined)?.checkpoint;
+  return (
+    <Callout
+      tone="info"
+      title={`Paused at step ${paused?.step?.toLocaleString() ?? "—"}`}
+      className="mb-4"
+    >
+      The run released its GPU. Resume continues from the checkpoint saved when it paused
+      {checkpoint && (
+        <>
+          : <span className="font-mono text-xs break-all">{checkpoint}</span>
+        </>
+      )}
+      .
+    </Callout>
+  );
+}
+
+function Restarts({ run, events }: { run: Run; events: readonly RunEvent[] }) {
+  const { count, reason, checkpoint } = restartSummary(events);
+  if (count === 0) return null;
+  const waiting = run.status === "queued";
+  return (
+    <Callout
+      tone={waiting ? "warn" : "info"}
+      title={
+        waiting
+          ? `Restarting automatically (attempt ${count})`
+          : `Restarted automatically ${count === 1 ? "once" : `${count} times`}`
+      }
+      className="mb-4"
+    >
+      {reason && <>Last reason: {reason}. </>}
+      {checkpoint ? (
+        <>
+          Training continues from <span className="font-mono text-xs break-all">{checkpoint}</span>.
+        </>
+      ) : (
+        "Training continues from the latest checkpoint, or from the start if none was saved."
+      )}
+    </Callout>
   );
 }
 
@@ -196,7 +442,7 @@ function Summary({
   const step = run.step ?? 0;
   const progress = run.max_steps ? step / run.max_steps : null;
   const seconds = elapsed(run.started_at, run.finished_at, now);
-  const eta = !isTerminal(run.status) ? remaining(events, run.max_steps) : null;
+  const eta = run.status === "running" ? remaining(events, run.max_steps) : null;
   const loss = latest(series, "loss");
   const evalLoss = latest(series, "eval_loss");
 
@@ -244,34 +490,32 @@ function Summary({
   );
 }
 
-function remaining(events: readonly RunEvent[], maxSteps: number | null): number | null {
-  if (!maxSteps) return null;
-  const metrics = events.filter((event) => event.type === "metric" && event.step != null);
-  const first = metrics[0];
-  const last = metrics.at(-1);
-  if (!first || !last || last === first || last.step == null || first.step == null) return null;
-  const seconds = (Date.parse(last.ts) - Date.parse(first.ts)) / 1000;
-  const steps = last.step - first.step;
-  if (seconds <= 0 || steps <= 0) return null;
-  return ((maxSteps - last.step) * seconds) / steps;
-}
-
 function Overview({
   run,
+  detail,
   series,
   events,
+  now,
+  editable,
 }: {
   run: Run;
+  detail: RunDetail;
+  editable: boolean;
   series: Map<string, Series>;
   events: readonly RunEvent[];
+  now: number;
 }) {
   const charts = chartsFor(series);
   const finals = finalMetrics(series);
+  const system = useMemo(() => collectSystem(events), [events]);
+  const [resuming, setResuming] = useState<Checkpoint | null>(null);
   const environment = events.find((event) => event.type === "run.started")?.data as
     | Record<string, unknown>
     | undefined;
-  const checkpoints = events.filter((event) => event.type === "checkpoint.saved");
-  const artifacts = events.filter((event) => event.type === "artifact.created");
+  const lastSample = events.findLast((event) => event.type === "system");
+  const revision =
+    events.filter((event) => event.type === "checkpoint.saved" || event.type === "artifact.created")
+      .length + (isTerminal(run.status) || run.status === "paused" ? 1 : 0);
 
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
@@ -298,6 +542,7 @@ function Overview({
             />
           ))
         )}
+        <SystemChartGrid system={system} />
       </div>
       <div className="space-y-4">
         <Card>
@@ -307,6 +552,7 @@ function Overview({
               <Detail label="Target" value={run.target} />
               <Detail label="Started" value={timestamp(run.started_at)} />
               <Detail label="Finished" value={timestamp(run.finished_at)} />
+              {run.gpu_hours > 0 && <Detail label="GPU hours" value={hours(run.gpu_hours)} />}
               {environment &&
                 ["device", "host", "torch", "transformers", "trl", "cuda", "python"].map((key) =>
                   environment[key] != null ? (
@@ -329,52 +575,61 @@ function Overview({
             </CardBody>
           </Card>
         )}
-        <PathList title="Checkpoints" empty="No checkpoints saved yet." events={checkpoints} />
-        <PathList
-          title="Artifacts"
-          empty="Exports appear when training finishes."
-          events={artifacts}
-        />
+        {system.latest && lastSample && (
+          <SystemPanel
+            sample={system.latest}
+            live={run.status === "running"}
+            sampledAt={relative(lastSample.ts, now)}
+          />
+        )}
+        <CheckpointList run={detail} revision={revision} onResume={setResuming} />
+        <StorageCard run={run} editable={editable} />
+        <Packages events={events} />
+        <LinkedRuns run={run} />
       </div>
+      <ResumeDialog
+        run={{ ...detail, ...run }}
+        checkpoint={resuming}
+        onClose={() => setResuming(null)}
+      />
     </div>
   );
 }
 
-function PathList({ title, empty, events }: { title: string; empty: string; events: RunEvent[] }) {
+function Packages({ events }: { events: readonly RunEvent[] }) {
+  const packages = runPackages(events);
+  if (packages.length === 0) return null;
   return (
     <Card>
-      <CardHeader
-        title={title}
-        description={events.length ? `${events.length} total` : undefined}
-      />
+      <CardHeader title="Packages" description="Built after training, on the target." />
       <CardBody>
-        {events.length === 0 ? (
-          <p className="text-xs text-muted">{empty}</p>
-        ) : (
-          <ul className="space-y-2">
-            {events
-              .slice(-8)
-              .reverse()
-              .map((event) => {
-                const data = event.data as { path?: string; kind?: string; bytes?: number };
-                return (
-                  <li key={event.seq} className="text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium">
-                        {data.kind ?? `step ${event.step ?? "—"}`}
-                      </span>
-                      {data.bytes != null && (
-                        <span className="tabular text-faint">{bytes(data.bytes)}</span>
-                      )}
-                    </div>
-                    <p className="truncate font-mono text-[11px] text-muted" title={data.path}>
-                      {data.path}
-                    </p>
-                  </li>
-                );
-              })}
-          </ul>
-        )}
+        <ul className="space-y-2 text-xs">
+          {packages.map((item) => (
+            <li key={item.kind}>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="font-medium">{item.label}</span>
+                {item.bytes != null && (
+                  <span className="tabular text-muted">{bytes(item.bytes)}</span>
+                )}
+              </div>
+              {item.link ? (
+                <a
+                  href={item.path}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-mono text-[11px] break-all text-accent hover:underline"
+                >
+                  {item.path}
+                </a>
+              ) : (
+                <div className="flex items-start gap-1 font-mono text-[11px] break-all text-muted">
+                  {item.path}
+                  <CopyButton text={item.path} label={`Copy ${item.label} path`} />
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
       </CardBody>
     </Card>
   );

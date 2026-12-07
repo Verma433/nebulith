@@ -6,6 +6,7 @@ const STATUS: Record<RunStatus, { tone: Tone; label: string; pulse?: boolean }> 
   queued: { tone: "neutral", label: "Queued" },
   provisioning: { tone: "warn", label: "Starting", pulse: true },
   running: { tone: "accent", label: "Running", pulse: true },
+  paused: { tone: "info", label: "Paused" },
   succeeded: { tone: "ok", label: "Succeeded" },
   failed: { tone: "bad", label: "Failed" },
   cancelled: { tone: "neutral", label: "Cancelled" },
@@ -28,6 +29,6 @@ export function progressTone(status: RunStatus): "accent" | "ok" | "bad" | "mute
   if (status === "succeeded") return "ok";
   if (status === "failed") return "bad";
   if (status === "cancelled" || status === "queued") return "muted";
-  if (status === "provisioning") return "warn";
+  if (status === "provisioning" || status === "paused") return "warn";
   return "accent";
 }

@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 HOME_ENV = "NEBULITH_HOME"
+LATEST_CHECKPOINT = "latest"
+SCHEDULER_ENV = "NEBULITH_SCHEDULER"
 
 
 def nebulith_home() -> Path:
@@ -35,8 +37,36 @@ class RunDirectory:
         return self.root / "hardware.json"
 
     @property
+    def provenance(self) -> Path:
+        return self.root / "provenance.json"
+
+    @property
     def process(self) -> Path:
         return self.root / "runner.json"
+
+    @property
+    def pause_request(self) -> Path:
+        return self.root / "pause.request"
+
+    @property
+    def preempt_request(self) -> Path:
+        return self.root / "preempt.request"
+
+    @property
+    def restart_marker(self) -> Path:
+        return self.root / "restart.request"
+
+    @property
+    def cancel_request(self) -> Path:
+        return self.root / "cancel.request"
+
+    @property
+    def scheduler_job(self) -> Path:
+        return self.root / "slurm.json"
+
+    @property
+    def batch_script(self) -> Path:
+        return self.root / "job.sbatch"
 
     @property
     def logs(self) -> Path:

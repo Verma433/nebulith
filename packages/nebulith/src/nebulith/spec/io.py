@@ -73,9 +73,12 @@ def load_spec(path: Path) -> TrainingJob:
 
 
 def dumps_spec(job: TrainingJob, *, exclude_defaults: bool = False) -> str:
-    data = job.model_dump(mode="json", by_alias=True, exclude_defaults=exclude_defaults)
+    return dump_yaml(job.model_dump(mode="json", by_alias=True, exclude_defaults=exclude_defaults))
+
+
+def dump_yaml(data: Mapping[str, Any]) -> str:
     buffer = StringIO()
-    _yaml().dump(_discriminators_first(data), buffer)  # pyright: ignore[reportUnknownMemberType]
+    _yaml().dump(_discriminators_first(dict(data)), buffer)  # pyright: ignore[reportUnknownMemberType]
     return buffer.getvalue()
 
 

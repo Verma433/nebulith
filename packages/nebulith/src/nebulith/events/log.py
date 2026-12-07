@@ -1,4 +1,5 @@
 import os
+import threading
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -11,11 +12,16 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 class EventType(StrEnum):
     RUN_STARTED = "run.started"
+    RUN_PROVENANCE = "run.provenance"
     TRAIN_STARTED = "train.started"
     METRIC = "metric"
+    SYSTEM = "system"
     CHECKPOINT_SAVED = "checkpoint.saved"
     ARTIFACT_CREATED = "artifact.created"
     DIAGNOSIS = "diagnosis"
+    RUN_PAUSED = "run.paused"
+    RUN_RESUMED = "run.resumed"
+    RUN_RESTARTING = "run.restarting"
     RUN_FINISHED = "run.finished"
     RUN_FAILED = "run.failed"
     RUN_CANCELLED = "run.cancelled"
@@ -69,6 +75,7 @@ class EventWriter:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._seq = max((event.seq for event in read_events(path)), default=0)
         self._file = path.open("a", encoding="utf-8")
+        self._lock = threading.Lock()
 
     def emit(
         self,
@@ -86,18 +93,24 @@ class EventWriter:
         *,
         step: int | None = None,
     ) -> Event:
-        self._seq += 1
-        event = Event(
-            seq=self._seq, ts=datetime.now(UTC), type=event_type, step=step, data=dict(data or {})
-        )
-        self._file.write(event.model_dump_json() + "\n")
-        self._file.flush()
-        if event.terminal:
-            os.fsync(self._file.fileno())
-        return event
+        with self._lock:
+            self._seq += 1
+            event = Event(
+                seq=self._seq,
+                ts=datetime.now(UTC),
+                type=event_type,
+                step=step,
+                data=dict(data or {}),
+            )
+            self._file.write(event.model_dump_json() + "\n")
+            self._file.flush()
+            if event.terminal or event.type is EventType.RUN_PAUSED:
+                os.fsync(self._file.fileno())
+            return event
 
     def close(self) -> None:
-        self._file.close()
+        with self._lock:
+            self._file.close()
 
     def __enter__(self) -> Self:
         return self

@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nebulith Beginner Guide</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* VOICE everyday: a patient, friendly manual for people who have never trained a model
+   IDEA the product's own quick-start card: a route of stations, then one illustrated step per screen
+   PICTURE a night-violet route map from "your PC" to "your own model"; each step shows the real screen with the button ringed
+   COLOUR Nebulith's own system: violet #6d3ee8 leads, teal #0f8f8a marks "done", orange #d9711c marks warnings, neutral surfaces
+   TYPE Inter 700 titles + Inter text, JetBrains Mono for things you type
+   LAYOUT hero band with route full width; steps as text beside a screen mock, stacked on phones with the mock after the text */
+:root{color-scheme:light dark;--bg:light-dark(#f7f7f9,#0c0c10);--sf:light-dark(#fff,#141419);--rs:light-dark(#f1f1f5,#1c1c23);--ln:light-dark(#e4e4ea,#26262f);--ink:light-dark(#17171c,#ececf1);--mu:light-dark(#5d5d6b,#a3a3b2);--ac:light-dark(#6d3ee8,#9b7bff);--acs:light-dark(#efe9fe,#241d3d);--ok:light-dark(#0f7a4f,#4ccf93);--oks:light-dark(#e3f6ec,#12291f);--wa:light-dark(#9a5b00,#f0b04f);--was:light-dark(#fdf1dc,#2d2212);--tl:light-dark(#0f8f8a,#3fc9c2);--night:#150e36}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,ui-sans-serif,system-ui,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.08;letter-spacing:-.02em;text-wrap:balance;margin:0}
+h1{font-size:clamp(34px,5vw,52px);font-weight:700}
+h2{font-size:clamp(26px,3.2vw,34px);font-weight:700}
+h3{font-size:18px;font-weight:600}
+p{margin:0 0 12px}
+a{color:var(--ac)}
+kbd{border:1px solid var(--ln);border-bottom-width:2px;border-radius:5px;padding:0 5px;background:var(--sf)}
+code,kbd,.mono{font-family:"JetBrains Mono",ui-monospace,Consolas,monospace;font-size:.88em}
+code{background:var(--rs);border:1px solid var(--ln);border-radius:5px;padding:1px 5px;overflow-wrap:anywhere}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.hero{background:var(--night);color:#f2efff}
+.hero p{color:#cfc6f5;max-width:62ch;font-size:17px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;margin-bottom:22px;color:#fff}
+.hero-top{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:32px;align-items:end;margin-bottom:28px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:10px}
+.fact{border:1px solid #3a2f73;border-radius:12px;padding:12px 14px;background:#1d1548}
+.fact b{display:block;font-size:22px;color:#fff;white-space:nowrap}
+.fact span{font-size:13px;color:#b9aee8}
+.fig{position:relative;min-height:230px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.route a{cursor:pointer}
+nav.toc{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--ln)}
+.toc .wrap{display:flex;gap:6px;overflow-x:auto;padding:10px max(5vw,16px)}
+.toc a{flex:none;text-decoration:none;color:var(--mu);font-size:14px;padding:6px 12px;border-radius:999px;border:1px solid var(--ln);background:var(--sf)}
+.toc a:hover,.toc a:focus-visible{color:var(--ac);border-color:var(--ac)}
+@media(max-width:900px){nav.toc{position:static}}
+.step{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(20px,4vw,48px);align-items:start;padding-block:clamp(32px,5vw,56px);border-top:1px solid var(--ln)}
+.step:first-of-type{border-top:0}
+.num{display:inline-grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--ac);color:#fff;font-weight:700;margin-bottom:12px}
+.phase{color:var(--mu);font-size:14px;margin:0 0 4px}
+.step h2{margin-bottom:14px}
+ol.do{padding-left:22px;margin:14px 0}
+ol.do li{margin-bottom:8px;padding-left:4px}
+.note{border-radius:10px;padding:12px 14px;margin:14px 0;font-size:15px;border:1px solid}
+.note.tip{background:var(--oks);border-color:color-mix(in srgb,var(--ok) 30%,transparent)}
+.note.warn{background:var(--was);border-color:color-mix(in srgb,var(--wa) 35%,transparent)}
+.note b{display:block;margin-bottom:2px}
+.code{position:relative;background:#16131f;color:#ece8ff;border-radius:10px;margin:12px 0}
+.code pre{margin:0;padding:14px 16px;padding-right:76px;overflow-x:auto;font:13.5px/1.6 "JetBrains Mono",ui-monospace,Consolas,monospace}
+.copy{position:absolute;top:8px;right:8px;font:500 13px Inter,sans-serif;background:#2c2545;color:#fff;border:1px solid #4a3f78;border-radius:7px;padding:6px 10px;min-height:32px;cursor:pointer}
+.copy:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+table{width:100%;border-collapse:collapse;font-size:15px;background:var(--sf);border:1px solid var(--ln);border-radius:10px;overflow:hidden}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--ln);vertical-align:top}
+th{font-weight:600;background:var(--rs);font-size:14px}
+tr:last-child td{border-bottom:0}
+.scroll{overflow-x:auto}
+/* screen mocks */
+.win{background:var(--sf);border:1px solid var(--ln);border-radius:12px;box-shadow:0 1px 2px rgb(0 0 0/.06),0 12px 32px -18px rgb(40 20 110/.35);overflow:hidden;font-size:13px}
+.bar{display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid var(--ln);background:var(--rs);color:var(--mu)}
+.bar i{width:10px;height:10px;border-radius:50%;background:var(--ln)}
+.bar span{margin-left:8px}
+.app{display:grid;grid-template-columns:118px minmax(0,1fr);min-height:260px}
+.side{border-right:1px solid var(--ln);padding:10px 8px;display:flex;flex-direction:column;gap:2px}
+.side div{padding:6px 8px;border-radius:7px;color:var(--mu)}
+.side .on{background:var(--acs);color:var(--ac);font-weight:600}
+.main{padding:14px;display:flex;flex-direction:column;gap:10px}
+.mt{font-size:16px;font-weight:700}
+.card{border:1px solid var(--ln);border-radius:9px;padding:10px 12px;background:var(--sf)}
+.card h4{margin:0 0 6px;font-size:13px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.row{display:flex;justify-content:space-between;gap:10px;color:var(--mu);padding:2px 0}
+.row b{color:var(--ink);font-weight:500;white-space:nowrap}
+.pill{display:inline-block;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:600;border:1px solid}
+.pill.ok{color:var(--ok);background:var(--oks);border-color:color-mix(in srgb,var(--ok) 30%,transparent)}
+.pill.wa{color:var(--wa);background:var(--was);border-color:color-mix(in srgb,var(--wa) 30%,transparent)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:8px;padding:6px 12px;border:1px solid var(--ln);background:var(--sf);font-weight:500;white-space:nowrap}
+.btn.pri{background:var(--ac);border-color:var(--ac);color:#fff}
+.field{border:1px solid var(--ln);border-radius:7px;padding:6px 9px;background:var(--sf);color:var(--mu);display:flex;justify-content:space-between;gap:8px}
+.lbl{font-size:12px;color:var(--mu);margin-bottom:3px}
+.hot{position:relative;outline:2.5px solid var(--tl);outline-offset:3px;border-radius:8px}
+.hot::after{content:attr(data-say);position:absolute;right:10px;top:-11px;background:var(--tl);color:#fff;font:600 11px/1.4 Inter,sans-serif;padding:1px 7px;border-radius:5px;white-space:nowrap}
+@media(prefers-reduced-motion:no-preference){.hot{animation:ring 2.2s ease-in-out infinite}@keyframes ring{50%{outline-offset:6px}}}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.split{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:10px}
+.log{background:#16131f;color:#cfc8ef;border-radius:7px;padding:8px 10px;font:12px/1.5 "JetBrains Mono",monospace;overflow:hidden;white-space:pre}
+.bubble{border-radius:10px;padding:7px 10px;margin:4px 0;max-width:92%}
+.bubble.u{background:var(--acs);margin-left:auto}
+.bubble.a{background:var(--rs)}
+.prog{height:7px;background:var(--rs);border-radius:99px;overflow:hidden}
+.prog i{display:block;height:100%;background:var(--ac)}
+.meter{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;color:var(--mu)}
+figure{margin:0}
+figcaption{font-size:14px;color:var(--mu);margin-top:8px}
+.explain{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:center}
+.gloss{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:12px}
+.gloss div{background:var(--sf);border:1px solid var(--ln);border-radius:10px;padding:12px 14px}
+.gloss b{display:block;margin-bottom:2px}
+.gloss p{margin:0;font-size:15px;color:var(--mu)}
+footer{border-top:1px solid var(--ln);color:var(--mu);font-size:14px}
+@media(max-width:860px){.hero-top,.step,.explain{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.fact:last-child{grid-column:1/-1}.app{grid-template-columns:minmax(0,1fr)}.side{display:none}.cols,.split{grid-template-columns:minmax(0,1fr)}table{font-size:13px}th,td{padding:8px 6px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--ln)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mu);font-weight:600}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band hero">
+  <div class="wrap">
+    <div class="brand">
+      <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><defs><radialGradient id="mk" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#d6c9ff"/><stop offset=".5" stop-color="#7c4dff"/><stop offset="1" stop-color="#2e1f7a"/></radialGradient></defs><rect width="32" height="32" rx="8" fill="url(#mk)"/><path d="M9.5 22.5v-13l13 13v-13" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24.5" cy="7.5" r="1.4" fill="#fff" opacity=".85"/></svg>
+      Nebulith 0.2 · Beginner guide
+    </div>
+    <div class="hero-top">
+      <div>
+        <h1>Train your own personal AI model, step by step</h1>
+        <p style="margin-top:14px">This guide takes you from an ordinary Windows PC to a language model that has learned from your own examples. You don't need to write code or use the command line. Your data never leaves your computer.</p>
+        <p style="font-size:14px">The screens in this guide are simplified drawings of the app. The numbers on them are examples.</p>
+      </div>
+      <div class="facts" aria-label="At a glance">
+        <div class="fact"><b>About 1 hour</b><span>the first time, mostly downloads and training</span></div>
+        <div class="fact"><b>NVIDIA GPU</b><span>4 GB or more is best; a CPU works only for a test</span></div>
+        <div class="fact"><b>No code</b><span>everything is done by clicking in the app</span></div>
+      </div>
+    </div>
+    <div class="fig route" id="route" role="img" aria-label="The route: check your PC, install Nebulith, install the engine, prepare your data, train, then try and keep your model."><svg id="routeSvg"></svg></div>
+  </div>
+</header>
+
+<nav class="toc" aria-label="Steps"><div class="wrap">
+  <a href="#idea">How it works</a><a href="#s0">0 · Check your PC</a><a href="#s1">1 · Download</a><a href="#s2">2 · Install</a><a href="#s3">3 · First start</a><a href="#s4">4 · Engine</a><a href="#s5">5 · Your data</a><a href="#s6">6 · Project</a><a href="#s7">7 · Set up the run</a><a href="#s8">8 · Watch it train</a><a href="#s9">9 · Try it</a><a href="#s10">10 · Keep it</a><a href="#s11">11 · Go further</a><a href="#help">Problems?</a><a href="#words">Words</a>
+</div></nav>
+
+<main>
+<section class="band" id="idea">
+  <div class="wrap explain">
+    <div>
+      <h2>You teach an existing model, you don't build one from nothing</h2>
+      <p style="margin-top:14px">Building a model from scratch takes a data centre. Instead, Nebulith downloads a free, open model that already understands language, such as Qwen3. Then it trains a small add-on, called a <b>LoRA adapter</b>, on your examples.</p>
+      <p>The base model stays the same. The adapter learns your style, your facts and your answers. Together they make <b>your personal model</b>. The adapter is small, so this fits on a home graphics card.</p>
+      <p>The more good examples you give, the better it copies them. A few hundred careful conversations already make a clear difference.</p>
+    </div>
+    <figure>
+      <svg viewBox="0 0 560 300" role="img" aria-label="A base model plus a small adapter trained on your examples gives your personal model." style="width:100%;height:auto;display:block">
+        <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+        <g style="color:var(--mu)">
+          <rect x="20" y="40" width="170" height="150" rx="16" fill="var(--rs)" stroke="var(--ln)" stroke-width="2"/>
+          <g fill="var(--ac)" opacity=".35">
+            <rect x="44" y="64" width="122" height="14" rx="7"/><rect x="44" y="88" width="122" height="14" rx="7"/><rect x="44" y="112" width="122" height="14" rx="7"/><rect x="44" y="136" width="122" height="14" rx="7"/><rect x="44" y="160" width="80" height="14" rx="7"/>
+          </g>
+          <text x="105" y="218" text-anchor="middle" font-size="15" font-weight="600" fill="var(--ink)">Base model</text>
+          <text x="105" y="238" text-anchor="middle" font-size="13" fill="currentColor">downloaded, stays frozen</text>
+          <text x="232" y="122" text-anchor="middle" font-size="34" font-weight="300" fill="var(--ink)">+</text>
+          <rect x="262" y="78" width="78" height="74" rx="12" fill="var(--acs)" stroke="var(--ac)" stroke-width="2.5"/>
+          <rect x="278" y="98" width="46" height="10" rx="5" fill="var(--ac)"/><rect x="278" y="118" width="30" height="10" rx="5" fill="var(--ac)"/>
+          <text x="301" y="178" text-anchor="middle" font-size="15" font-weight="600" fill="var(--ink)">Adapter</text>
+          <text x="301" y="198" text-anchor="middle" font-size="13" fill="currentColor">small, learns from you</text>
+          <rect x="248" y="232" width="106" height="44" rx="8" fill="var(--sf)" stroke="var(--ln)" stroke-width="2"/>
+          <text x="301" y="259" text-anchor="middle" font-size="13" fill="var(--ink)">your examples</text>
+          <line x1="301" y1="230" x2="301" y2="206" stroke="currentColor" stroke-width="2" marker-end="url(#ar)"/>
+          <line x1="352" y1="118" x2="392" y2="118" stroke="currentColor" stroke-width="2" marker-end="url(#ar)"/>
+          <rect x="400" y="40" width="144" height="150" rx="16" fill="var(--sf)" stroke="var(--tl)" stroke-width="3"/>
+          <g fill="var(--ac)" opacity=".35"><rect x="420" y="64" width="104" height="14" rx="7"/><rect x="420" y="88" width="104" height="14" rx="7"/><rect x="420" y="112" width="104" height="14" rx="7"/></g>
+          <rect x="420" y="140" width="58" height="26" rx="8" fill="var(--acs)" stroke="var(--ac)" stroke-width="2"/>
+          <text x="472" y="218" text-anchor="middle" font-size="15" font-weight="600" fill="var(--ink)">Your model</text>
+          <text x="472" y="238" text-anchor="middle" font-size="13" fill="currentColor">answers like your examples</text>
+        </g>
+      </svg>
+      <figcaption>Training changes only the adapter. That's why it fits on a home graphics card.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="band" style="padding-top:0">
+<div class="wrap">
+
+<article class="step" id="s0">
+  <div>
+    <span class="num">0</span>
+    <p class="phase">Prepare</p>
+    <h2>Check that your PC is ready</h2>
+    <p>Nebulith runs on 64-bit Windows 10 or 11. Training is fast on an NVIDIA graphics card (GPU). Without one it still installs, but training is only practical for a tiny test.</p>
+    <ol class="do">
+      <li>Press <kbd>Win</kbd> + <kbd>R</kbd>, type <code>dxdiag</code> and press Enter. On the <b>Display</b> tab, note your graphics card's name and its memory (VRAM).</li>
+      <li>Open <b>File Explorer → This PC</b> and check that you have about <b>20 GB free</b>. PyTorch takes about 3 GB, a model several GB, and checkpoints the rest.</li>
+      <li>Update your NVIDIA driver from the NVIDIA app or nvidia.com. A newer driver lets Nebulith use the newest, fastest PyTorch build.</li>
+    </ol>
+    <p>The first time, you need internet to download PyTorch and the model. After that, everything runs offline.</p>
+  </div>
+  <div class="scroll">
+    <table class="stack">
+      <thead><tr><th>Your GPU memory</th><th>What you can train</th><th>Start from</th></tr></thead>
+      <tbody>
+        <tr><td>No NVIDIA GPU</td><td>A quick test that the setup works</td><td>CPU smoke test</td></tr>
+        <tr><td>4–6 GB</td><td>Small models, such as Qwen3-0.6B</td><td>QLoRA on a small GPU, with the model changed to <code>Qwen/Qwen3-0.6B</code></td></tr>
+        <tr><td>8 GB</td><td>Models up to about 2B parameters, such as Qwen3-1.7B</td><td>QLoRA on a small GPU</td></tr>
+        <tr><td>12–24 GB</td><td>Larger models, about 4B–8B with QLoRA</td><td>QLoRA on a small GPU, then press Estimate</td></tr>
+      </tbody>
+    </table>
+    <p style="font-size:14px;color:var(--mu);margin-top:8px">These are rough guides. The Estimate button tells you before you start whether a setup fits.</p>
+  </div>
+</article>
+
+<article class="step" id="s1">
+  <div>
+    <span class="num">1</span>
+    <p class="phase">Install</p>
+    <h2>Download Nebulith and check the file</h2>
+    <ol class="do">
+      <li>From the Nebulith release page, download <code>Nebulith_1.0.0_x64-setup.exe</code>. It's the recommended file and needs no administrator rights. IT departments can use the <code>.msi</code> instead.</li>
+      <li>Also download <code>SHA256SUMS</code>. It lists a fingerprint for every file.</li>
+      <li>Open <b>PowerShell</b> from the Start menu and run the command below. It prints the fingerprint of your download.</li>
+      <li>Check that the long code matches the line for the same file in <code>SHA256SUMS</code>. If it doesn't match, delete the file and download it again.</li>
+    </ol>
+    <div class="note tip"><b>Why check?</b>A matching fingerprint proves the file arrived complete and nobody changed it.</div>
+  </div>
+  <div>
+    <div class="code"><button class="copy" type="button">Copy</button><pre>Get-FileHash "$HOME\Downloads\Nebulith_1.0.0_x64-setup.exe"</pre></div>
+    <div class="win" aria-hidden="true">
+      <div class="bar"><i></i><i></i><i></i><span>Windows PowerShell</span></div>
+      <div class="log" style="border-radius:0;padding:12px 14px">Algorithm  Hash
+---------  ----
+SHA256     3AAC22355C370A3080850439260341...
+
+<span style="color:#7ee0c0">Compare with SHA256SUMS:</span>
+3aac22355c370a3080850439260341...  Nebulith_1.0.0_x64-setup.exe</div>
+    </div>
+    <p style="font-size:14px;color:var(--mu);margin-top:8px">Upper or lower case doesn't matter. The code differs for every build, so always compare with the SHA256SUMS that came with your download.</p>
+  </div>
+</article>
+
+<article class="step" id="s2">
+  <div>
+    <span class="num">2</span>
+    <p class="phase">Install</p>
+    <h2>Run the installer</h2>
+    <ol class="do">
+      <li>Double-click <code>Nebulith_1.0.0_x64-setup.exe</code>.</li>
+      <li>If Windows shows <b>"Windows protected your PC"</b>, click <b>More info</b> and then <b>Run anyway</b>. Windows shows this for installers that aren't code-signed. Do it only if the fingerprint from step 1 matched.</li>
+      <li>Follow the installer's pages: <b>Next</b>, <b>Install</b>, then <b>Finish</b>. It takes under a minute and installs for your Windows account only.</li>
+    </ol>
+    <p>The installer contains Nebulith and its own copy of Python. It doesn't touch any Python you may already have.</p>
+  </div>
+  <div class="win" aria-hidden="true">
+    <div class="bar"><i></i><i></i><i></i><span>Nebulith Setup</span></div>
+    <div class="main" style="min-height:240px">
+      <div class="mt">Installing Nebulith 1.0.0</div>
+      <div class="prog"><i style="width:72%"></i></div>
+      <div class="log">Extract: runtime\python\python.exe
+Extract: runtime\uv.exe
+Extract: nebulith-desktop.exe ...</div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:auto"><span class="btn">Back</span><span class="btn pri hot" data-say="Click">Next</span></div>
+    </div>
+  </div>
+</article>
+
+<article class="step" id="s3">
+  <div>
+    <span class="num">3</span>
+    <p class="phase">Install</p>
+    <h2>Start Nebulith for the first time</h2>
+    <ol class="do">
+      <li>Open <b>Nebulith</b> from the Start menu.</li>
+      <li>The first start takes a little longer, from a few seconds to about a minute, while Nebulith sets up its private workspace. Later starts are quick.</li>
+      <li>You'll see the <b>Runs</b> page. It's empty for now. The menu on the left is how you move around.</li>
+    </ol>
+    <div class="note tip"><b>Where things live</b>Your runs, checkpoints and models are saved in <code>%USERPROFILE%\.nebulith</code>. Uninstalling the app keeps them.</div>
+  </div>
+  <div class="win" aria-hidden="true">
+    <div class="bar"><i></i><i></i><i></i><span>Nebulith</span></div>
+    <div class="app">
+      <div class="side"><div class="on">Runs</div><div>New run</div><div>Projects</div><div>Presets</div><div>Targets</div><div>Settings</div></div>
+      <div class="main">
+        <div style="display:flex;justify-content:space-between;align-items:center"><span class="mt">Runs</span><span class="btn pri">+ New run</span></div>
+        <div class="card" style="text-align:center;padding:34px 12px;color:var(--mu)">No runs yet.<br>Start one from <b style="color:var(--ink)">New run</b>.</div>
+      </div>
+    </div>
+  </div>
+</article>
+
+<article class="step" id="s4">
+  <div>
+    <span class="num">4</span>
+    <p class="phase">Engine</p>
+    <h2>Install the training engine</h2>
+    <p>The engine is PyTorch plus the training libraries. It's several gigabytes, so Nebulith downloads it only when you ask. Nebulith picks the version that matches your graphics card and driver.</p>
+    <ol class="do">
+      <li>Click <b>Targets</b> in the left menu. <b>local</b> is your own PC.</li>
+      <li>Find the <b>Training engine</b> card. It says <span class="pill wa">Not installed</span> and shows the recommended build, for example <code>cu130</code>.</li>
+      <li>Leave <b>PyTorch build</b> on <b>Recommended</b> and click <b>Install engine</b>.</li>
+      <li>Confirm with <b>Download and install</b>. The card shows the install log as it works. Depending on your connection, it takes from a few minutes to half an hour.</li>
+      <li>When the card says <span class="pill ok">Ready</span>, you can train.</li>
+    </ol>
+    <div class="note warn"><b>Recommended says "cpu" even though you have an NVIDIA card?</b>Your driver is probably too old. Update it, restart your PC, and open Nebulith again. The recommendation is worked out from your driver every time the app starts.</div>
+  </div>
+  <div class="win" aria-hidden="true">
+    <div class="bar"><i></i><i></i><i></i><span>Nebulith · Targets</span></div>
+    <div class="app">
+      <div class="side"><div>Runs</div><div>New run</div><div>Projects</div><div>Presets</div><div class="on">Targets</div><div>Settings</div></div>
+      <div class="main">
+        <div class="mt">local <span class="pill ok" style="font-size:11px">Connected</span></div>
+        <div class="card">
+          <h4>Training engine <span class="pill wa">Not installed</span></h4>
+          <div class="row">PyTorch <b>not installed</b></div>
+          <div class="row">Recommended build <b>cu130</b></div>
+          <div class="row" style="font-size:12px">the driver supports CUDA 13</div>
+          <div style="display:flex;gap:8px;align-items:end;margin-top:10px;flex-wrap:wrap">
+            <div style="flex:1;min-width:120px"><div class="lbl">PyTorch build</div><div class="field">Recommended (cu130) <span>▾</span></div></div>
+            <span class="btn pri hot" data-say="Click">Install engine</span>
+          </div>
+        </div>
+        <div class="log">$ uv pip install torch --index-url …/cu130
+Downloading torch (2.9 GiB) …</div>
+      </div>
+    </div>
+  </div>
+</article>
+
+<article class="step" id="s5">
+  <div>
+    <span class="num">5</span>
+    <p class="phase">Your data</p>
+    <h2>Prepare your examples</h2>
+    <p>Your model learns by imitating examples. Each example is a short conversation that shows a question and the exact answer you'd want. You can write them in a text file or in a spreadsheet.</p>
+    <h3 style="margin-top:18px">Option A: a spreadsheet</h3>
+    <ol class="do">
+      <li>Make three columns named <code>instruction</code>, <code>input</code> and <code>output</code>. <code>input</code> can stay empty.</li>
+      <li>Put one example on each row.</li>
+      <li>Save it as <b>CSV UTF-8</b>, for example <code>my-examples.csv</code>.</li>
+    </ol>
+    <h3 style="margin-top:18px">Option B: a chat file (JSONL)</h3>
+    <p>One conversation per line, as in the box on the right. Use this when your examples have several turns or a fixed personality, set by the <code>system</code> message.</p>
+    <div class="note tip"><b>Good examples matter more than many examples</b>
+      <ul style="margin:6px 0 0;padding-left:20px">
+        <li>Start with about 200–2,000 examples.</li>
+        <li>Write every answer the way you want the model to answer: same tone, same length.</li>
+        <li>Remove anything private that the model shouldn't repeat.</li>
+      </ul>
+    </div>
+  </div>
+  <div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>instruction</th><th>input</th><th>output</th></tr></thead>
+        <tbody>
+          <tr><td>How often should I oil my bike chain?</td><td></td><td>About every 300 km, or after riding in rain. Wipe off the extra oil afterwards.</td></tr>
+          <tr><td>Do you repair e-bikes?</td><td></td><td>Yes. We service most e-bike brands. Book online, or drop in from Tuesday to Saturday.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="code"><button class="copy" type="button">Copy</button><pre>{"messages": [{"role": "system", "content": "You are the friendly assistant of Riverside Bikes."}, {"role": "user", "content": "Do you repair e-bikes?"}, {"role": "assistant", "content": "Yes. We service most e-bike brands. Book online, or drop in from Tuesday to Saturday."}]}
+{"messages": [{"role": "system", "content": "You are the friendly assistant of Riverside Bikes."}, {"role": "user", "content": "How often should I oil my chain?"}, {"role": "assistant", "content": "About every 300 km, or after riding in rain."}]}</pre></div>
+    <p style="font-size:14px;color:var(--mu)">These rows are example data for an imaginary bike shop.</p>
+  </div>
+</article>
+
+<article class="step" id="s6">
+  <div>
+    <span class="num">6</span>
+    <p class="phase">Train</p>
+    <h2>Make a project (optional, but tidy)</h2>
+    <p>A project keeps everything for one idea together: its runs, saved settings, the data versions you used and the models you made.</p>
+    <ol class="do">
+      <li>Click <b>Projects</b>, then <b>New project</b>.</li>
+      <li>Type a name in lowercase letters, numbers and dashes, for example <code>bike-shop-assistant</code>.</li>
+      <li>Click <b>Create project</b>, then <b>New run in project</b>.</li>
+    </ol>
+  </div>
+  <div class="win" aria-hidden="true">
+    <div class="bar"><i></i><i></i><i></i><span>Nebulith · Projects</span></div>
+    <div class="app">
+      <div class="side"><div>Runs</div><div>New run</div><div class="on">Projects</div><div>Presets</div><div>Targets</div><div>Settings</div></div>
+      <div class="main">
+        <div class="card" style="max-width:340px;align-self:center;width:100%;margin-top:14px">
+          <h4 style="font-size:15px">New project</h4>
+          <div class="lbl">Project name</div><div class="field" style="color:var(--ink)">bike-shop-assistant</div>
+          <div class="lbl" style="margin-top:8px">Project description</div><div class="field">Answers customer questions</div>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><span class="btn">Cancel</span><span class="btn pri hot" data-say="Click">Create project</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</article>
+
+<article class="step" id="s7">
+  <div>
+    <span class="num">7</span>
+    <p class="phase">Train</p>
+    <h2>Set up and start your run</h2>
+    <ol class="do">
+      <li>On <b>New run</b>, open <b>Start from…</b> and choose <b>QLoRA on a small GPU</b>. It fits 8 GB of VRAM. With 4–6 GB, change <b>Model → id</b> to <code>Qwen/Qwen3-0.6B</code>.</li>
+      <li>Under <b>Data → train</b>, click <b>Browse</b>, pick your file and set its <b>format</b> to <code>csv</code> or <code>jsonl</code>. Then set <b>Data → schema</b> to <code>instruction</code> for a spreadsheet or <code>chat</code> for a chat file.</li>
+      <li>Click <b>Inspect</b> next to your data. Nebulith reads your file and shows problems before any training starts.</li>
+      <li>Under <b>Output → exports</b>, add <code>merged</code> for a complete model you can use anywhere. Add <code>adapter</code> too if you also want the small add-on.</li>
+      <li>On the right, <b>Validation</b> should show no errors. Click <b>Estimate</b>. If it warns that memory is short, click <b>Apply</b> on a suggestion.</li>
+      <li>Click <b>Start run</b>.</li>
+    </ol>
+    <div class="note tip"><b>Unsure about a setting?</b>Leave it as the template set it. Every field has help text, and the defaults are a sound first try.</div>
+  </div>
+  <div class="win" aria-hidden="true">
+    <div class="bar"><i></i><i></i><i></i><span>Nebulith · New run</span></div>
+    <div class="app">
+      <div class="side"><div>Runs</div><div class="on">New run</div><div>Projects</div><div>Presets</div><div>Targets</div><div>Settings</div></div>
+      <div class="main">
+        <div class="split">
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <div><div class="lbl">Start from</div><div class="field" style="color:var(--ink)">QLoRA on a small GPU <span>▾</span></div></div>
+            <div><div class="lbl">Model · id</div><div class="field" style="color:var(--ink)">Qwen/Qwen3-1.7B</div></div>
+            <div><div class="lbl">Data · train · path</div><div class="field hot" data-say="Pick your file" style="color:var(--ink)">my-examples.csv <span>Browse</span></div></div>
+            <div><div class="lbl">Output · exports</div><div class="field" style="color:var(--ink)">merged</div></div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <div class="card"><h4>Validation <span class="pill ok">No errors</span></h4></div>
+            <div class="card"><h4>Memory</h4><div class="row">Needs <b>5.8 GB</b></div><div class="row">Has <b>8 GB</b></div><div class="prog"><i style="width:72%;background:var(--tl)"></i></div></div>
+            <span class="btn pri hot" data-say="Click" style="margin-top:6px">Start run</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</article>
+
+<article class="step" id="s8">
+  <div>
+    <span class="num">8</span>
+    <p class="phase">Train</p>
+    <h2>Watch it learn</h2>
+    <p>Nebulith opens the run page. The first time, it downloads the model, which takes a few minutes. Then training starts.</p>
+    <ol class="do">
+      <li><b>Training progress</b> shows the current step against the total, and the time elapsed.</li>
+      <li>The <b>Loss</b> chart is the model's mistake score. It should fall quickly at first, then level off.</li>
+      <li>The GPU meters show memory, load and temperature.</li>
+      <li>Once a few steps have run, the summary shows the <b>time left</b>, measured from the real speed of your PC.</li>
+      <li>You can <b>Pause</b> and come back later with <b>Resume</b>, or <b>Cancel</b> the run.</li>
+      <li>Started a second run while the first is training? It waits as <b>queued</b> and starts by itself when the GPU is free.</li>
+    </ol>
+    <div class="note warn"><b>Validation loss rising while training loss keeps falling?</b>The model is memorising your examples instead of learning from them. Next time, use fewer epochs or add more varied examples.</div>
+  </div>
+  <div class="win" aria-hidden="true">
+    <div class="bar"><i></i><i></i><i></i><span>Nebulith · bike-shop-assistant</span></div>
+    <div class="main">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><span class="mt">qlora-sft <span class="pill ok" style="font-size:11px">running</span></span><span style="display:flex;gap:6px"><span class="btn">Pause</span><span class="btn">Playground</span></span></div>
+      <div><div class="row">Training progress <b>step 140 / 375</b></div><div class="prog"><i style="width:37%"></i></div></div>
+      <div class="card">
+        <h4>Loss</h4>
+        <svg viewBox="0 0 300 110" preserveAspectRatio="none" style="width:100%;height:120px;display:block">
+          <g stroke="var(--ln)" stroke-width="1"><line x1="0" y1="27" x2="300" y2="27"/><line x1="0" y1="55" x2="300" y2="55"/><line x1="0" y1="83" x2="300" y2="83"/></g>
+          <polyline fill="none" stroke="var(--ac)" stroke-width="2.5" points="0,8 12,22 24,38 36,50 48,58 60,64 72,70 84,72 96,76 108,77 120,80 132,81 144,83 156,84"/>
+          <polyline fill="none" stroke="var(--tl)" stroke-width="2.5" stroke-dasharray="5 4" points="0,14 36,52 72,70 108,78 144,82 156,83"/>
+        </svg>
+        <div style="display:flex;gap:14px;font-size:12px;color:var(--mu)"><span style="color:var(--ac)">━ training</span><span style="color:var(--tl)">┅ validation</span></div>
+      </div>
+      <div class="meter"><span>GPU memory</span><div class="prog"><i style="width:68%;background:var(--tl)"></i></div><b>5.4 / 8 GB</b></div>
+    </div>
+  </div>
+</article>
+
+<article class="step" id="s9">
+  <div>
+    <span class="num">9</span>
+    <p class="phase">Try and keep</p>
+    <h2>Talk to your model</h2>
+    <ol class="do">
+      <li>On the run page, click <b>Playground</b>.</li>
+      <li>Add columns: the <b>base model</b> on one side and your newest <b>checkpoint</b> on the other. You can compare up to four.</li>
+      <li>Type a question your examples cover and press Enter. Every column answers the same question.</li>
+      <li>Your model should answer in your style, with your facts. When you're done, click <b>Free GPU memory</b>.</li>
+    </ol>
+    <p>Not good enough yet? Add more examples or fix weak ones, then start a new run. Each run is kept, so you can compare them.</p>
+  </div>
+  <div class="win" aria-hidden="true">
+    <div class="bar"><i></i><i></i><i></i><span>Nebulith · Playground</span></div>
+    <div class="main">
+      <div class="cols">
+        <div class="card"><h4>Base model</h4><div class="bubble u">Do you repair e-bikes?</div><div class="bubble a">I'm an AI language model and don't provide repair services…</div></div>
+        <div class="card" style="border-color:var(--tl)"><h4>checkpoint-375 <span class="pill ok">yours</span></h4><div class="bubble u">Do you repair e-bikes?</div><div class="bubble a">Yes. We service most e-bike brands. Book online, or drop in from Tuesday to Saturday.</div></div>
+      </div>
+      <div class="field">Ask something… <span class="btn pri" style="padding:2px 10px">Send</span></div>
+    </div>
+  </div>
+</article>
+
+<article class="step" id="s10">
+  <div>
+    <span class="num">10</span>
+    <p class="phase">Try and keep</p>
+    <h2>Keep your model</h2>
+    <ol class="do">
+      <li>When the run finishes, scroll the run page to <b>Checkpoints and exports</b>.</li>
+      <li>Under <b>Exports</b>, <b>merged</b> is your complete personal model. <b>adapter</b> is the small add-on, which needs the base model to work.</li>
+      <li>Both are saved in <code>%USERPROFILE%\.nebulith\runs\&lt;run&gt;\artifacts</code>. Back up that folder.</li>
+      <li>Open the <b>Reproducibility</b> tab to see exactly which data and model versions made it. <b>Reproduce</b> trains it again the same way.</li>
+      <li>On the new-run page, <b>Save as preset</b> keeps these settings for the next model.</li>
+      <li>The <b>Models</b> page lists every version you've made. Give a version a tag such as <code>best</code> so you can find it later.</li>
+    </ol>
+    <p>The merged folder is a standard Hugging Face model. Any tool that loads Transformers models can use it.</p>
+  </div>
+  <div class="win" aria-hidden="true">
+    <div class="bar"><i></i><i></i><i></i><span>Nebulith · qlora-sft</span></div>
+    <div class="main">
+      <div class="mt">qlora-sft <span class="pill ok" style="font-size:11px">succeeded</span></div>
+      <div class="card">
+        <h4>Checkpoints and exports</h4>
+        <div class="lbl" style="margin-top:4px">Exports</div>
+        <div class="row hot" data-say="Your model" style="padding:6px 8px">merged <b>3.4 GB</b></div>
+        <div class="row" style="padding:6px 8px">adapter <b>66 MB</b></div>
+        <div class="lbl" style="margin-top:8px">Checkpoints</div>
+        <div class="row" style="padding:2px 8px">checkpoint-375 <b>weights</b></div>
+        <div class="row" style="padding:2px 8px">checkpoint-300 <b>weights</b></div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="btn">Overview</span><span class="btn">Logs</span><span class="btn">Spec</span><span class="btn pri">Reproducibility</span></div>
+    </div>
+  </div>
+</article>
+
+<article class="step" id="s11">
+  <div>
+    <span class="num">11</span>
+    <p class="phase">Go further</p>
+    <h2>Use your model in other apps, and make it better</h2>
+    <p>These are optional. Each one is a setting on the new-run page, under the section named in bold.</p>
+    <ol class="do">
+      <li><b>Run it in Ollama.</b> Under <b>output</b>, add the exports <code>gguf</code> and <code>ollama</code>. GGUF needs llama.cpp on your PC: download it from its GitHub page and enter its folder in <code>llama_cpp</code>. After the run, follow the README in the <code>ollama</code> folder: one <code>ollama create</code> command and your model is ready to chat.</li>
+      <li><b>Test it on your own questions.</b> Under <b>evaluation</b>, add a set: a JSONL file where each line has a <code>prompt</code> and the <code>reference</code> answer you expect. After training, the run shows how many answers matched.</li>
+      <li><b>Compare runs.</b> On the <b>Runs</b> page, tick two or more runs and press <b>Compare</b>. You see their loss curves on one chart and which settings differed.</li>
+      <li><b>Train on your documents.</b> To teach the model your own writing, set the dataset format to <code>documents</code> and pick a folder of PDF, Word, HTML or Markdown files. Use the <b>pretrain</b> or <b>continued_pretrain</b> objective with the text schema.</li>
+      <li><b>Use a bigger GPU elsewhere.</b> On <b>Targets</b>, <b>Add target</b> connects to a Linux machine over SSH. Nebulith installs itself there, and your runs can train on that machine instead.</li>
+      <li><b>Work as a team.</b> One person can run Nebulith on a server for everyone. Each person then signs in with their own account and sees only their own work and the projects they were added to. If you were given an account, open the address you were sent, sign in, and change your password on the <b>Account</b> page.</li>
+    </ol>
+    <div class="note tip"><b>Sharing on Hugging Face?</b>The <code>hub</code> export uploads your model, private by default. Every model folder also gets a README model card saying how it was made. Check the base model's license before you share.</div>
+  </div>
+  <div class="win" aria-hidden="true">
+    <div class="bar"><i></i><i></i><i></i><span>Nebulith · Compare runs</span></div>
+    <div class="main">
+      <div class="mt">Compare runs</div>
+      <div class="card">
+        <h4>loss</h4>
+        <svg viewBox="0 0 300 110" preserveAspectRatio="none" style="width:100%;height:110px;display:block">
+          <g stroke="var(--ln)" stroke-width="1"><line x1="0" y1="27" x2="300" y2="27"/><line x1="0" y1="55" x2="300" y2="55"/><line x1="0" y1="83" x2="300" y2="83"/></g>
+          <polyline fill="none" stroke="var(--ac)" stroke-width="2.5" points="0,10 30,40 60,58 90,68 120,74 150,78 180,80 210,81"/>
+          <polyline fill="none" stroke="var(--tl)" stroke-width="2.5" points="0,12 30,30 60,46 90,56 120,62 150,66 180,69 210,70"/>
+        </svg>
+        <div style="display:flex;gap:14px;font-size:12px;color:var(--mu)"><span style="color:var(--ac)">━ lr 2e-4</span><span style="color:var(--tl)">━ lr 1e-4</span></div>
+      </div>
+      <div class="card">
+        <h4>Packages</h4>
+        <div class="row hot" data-say="Ready for Ollama" style="padding:6px 8px">Ollama Modelfile <b>1 KB</b></div>
+        <div class="row" style="padding:6px 8px">GGUF <b>2.0 GB</b></div>
+        <div class="row" style="padding:6px 8px">Evaluation answers <b>48 KB</b></div>
+      </div>
+    </div>
+  </div>
+</article>
+
+</div>
+</section>
+
+<section class="band" id="help" style="background:var(--sf);border-top:1px solid var(--ln)">
+  <div class="wrap">
+    <h2 style="margin-bottom:8px">Something went wrong? Look it up here</h2>
+    <p style="color:var(--mu);margin-bottom:18px">When a run fails, its page says why at the top. The Logs tab has the full details.</p>
+    <div class="scroll">
+      <table class="stack">
+        <thead><tr><th>What you see</th><th>Why</th><th>What to do</th></tr></thead>
+        <tbody>
+          <tr><td>"The training engine is not installed"</td><td>PyTorch hasn't been installed yet</td><td>Go to <b>Targets → Install engine</b> (step 4)</td></tr>
+          <tr><td>Out of memory</td><td>The model or batch is too big for your GPU</td><td>Press <b>Estimate</b> and <b>Apply</b> a suggestion. Or choose a smaller model, or lower <b>max_seq_length</b></td></tr>
+          <tr><td>Data error, or a red finding in Inspect</td><td>A broken line, empty answers or wrong column names</td><td>Fix the lines that Inspect lists, check the column names, and save the file as UTF-8</td></tr>
+          <tr><td>"Gated model" or access denied</td><td>Some models (such as Llama) require you to accept a licence first</td><td>Accept the licence on the model's Hugging Face page. Set your access token as the environment variable <code>HF_TOKEN</code>, then restart Nebulith. Or pick an open model such as Qwen3</td></tr>
+          <tr><td>"Dataset changed"</td><td>You reproduced a run, but the data file was edited since</td><td>Restore the original file, or start a normal new run</td></tr>
+          <tr><td>Training is extremely slow</td><td>It's running on the CPU</td><td>Check that the Targets page shows your GPU and that the engine build isn't <code>cpu</code>. Update the driver and reinstall the engine</td></tr>
+          <tr><td>The app window stays blank at start</td><td>The background service didn't start</td><td>Close and reopen Nebulith. If it keeps happening, open <code>control-plane.log</code> in <code>%LOCALAPPDATA%\dev.nebulith.desktop</code></td></tr>
+          <tr><td>On a shared server: "Too many attempts"</td><td>Several wrong passwords in a row</td><td>Wait 15 minutes, then try again. An administrator can reset your password</td></tr>
+          <tr><td>On a shared server: a target, project or button is missing</td><td>Your account wasn't given access to it</td><td>Ask an administrator to share the target with your group or add you to the project</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="words">
+  <div class="wrap">
+    <h2 style="margin-bottom:18px">Words you'll meet</h2>
+    <div class="gloss">
+      <div><b>Base model</b><p>A free, pretrained language model that Nebulith downloads, such as Qwen3-1.7B. "1.7B" means 1.7 billion parameters.</p></div>
+      <div><b>LoRA adapter</b><p>A small set of extra weights trained on your data. It changes how the base model answers.</p></div>
+      <div><b>QLoRA</b><p>LoRA on a base model stored in 4-bit form. It needs about four times less GPU memory.</p></div>
+      <div><b>Epoch</b><p>One full pass over all your examples. Templates use 3.</p></div>
+      <div><b>Loss</b><p>How wrong the model's guesses are. Lower is better, but a loss near zero often means it's memorising.</p></div>
+      <div><b>Checkpoint</b><p>A snapshot saved during training. You can test it in the Playground or continue from it.</p></div>
+      <div><b>Merged model</b><p>The base model and adapter combined into one standalone model.</p></div>
+      <div><b>Token</b><p>A piece of a word. Models read and write tokens; <code>max_seq_length</code> limits how many fit in one example.</p></div>
+      <div><b>VRAM</b><p>Your graphics card's own memory. It decides how big a model you can train.</p></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="band">
+  <div class="wrap" style="display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between">
+    <span>Nebulith 1.0.0 · Apache-2.0 · Free and open source</span>
+    <span>Nebulith sends no telemetry. It downloads only PyTorch and the models you choose, and only when you ask.</span>
+  </div>
+</footer>
+
+<script>
+{
+  const stations = [
+    { id: "s0", name: "Check your PC", sub: "step 0" },
+    { id: "s1", name: "Install", sub: "steps 1–3" },
+    { id: "s4", name: "Engine", sub: "step 4" },
+    { id: "s5", name: "Your data", sub: "step 5" },
+    { id: "s6", name: "Train", sub: "steps 6–8" },
+    { id: "s9", name: "Your model", sub: "steps 9–10" },
+  ];
+  const box = document.getElementById("route");
+  const svg = document.getElementById("routeSvg");
+  const draw = () => {
+    const W = box.clientWidth, H = box.clientHeight;
+    const vertical = W < 620;
+    const n = stations.length;
+    let out = "";
+    if (vertical) {
+      const x = 28, top = 22, step = (H - 44) / (n - 1);
+      out += `<line x1="${x}" y1="${top}" x2="${x}" y2="${top + step * (n - 1)}" stroke="#b39bff" stroke-width="5" stroke-linecap="round"/>`;
+      stations.forEach((s, i) => {
+        const y = top + step * i, last = i === n - 1;
+        out += `<a href="#${s.id}" aria-label="${s.name}"><circle cx="${x}" cy="${y}" r="${last ? 13 : 10}" fill="${last ? "#3fc9c2" : "#fff"}" stroke="#150e36" stroke-width="4"/>` +
+          `<text x="${x + 26}" y="${y + 1}" fill="#fff" font-size="16" font-weight="600" dominant-baseline="middle">${s.name}</text>` +
+          `<text x="${W - 8}" y="${y + 1}" fill="#b9aee8" font-size="13" text-anchor="end" dominant-baseline="middle">${s.sub}</text></a>`;
+      });
+    } else {
+      const left = 70, right = W - 70, y = H * 0.36, step = (right - left) / (n - 1);
+      out += `<path d="M${left} ${y} H${right}" stroke="#3a2f73" stroke-width="16" stroke-linecap="round" fill="none"/>`;
+      out += `<path d="M${left} ${y} H${right}" stroke="#b39bff" stroke-width="5" stroke-linecap="round" fill="none"/>`;
+      stations.forEach((s, i) => {
+        const x = left + step * i, last = i === n - 1;
+        out += `<a href="#${s.id}" aria-label="${s.name}">` +
+          `<circle cx="${x}" cy="${y}" r="${last ? 19 : 14}" fill="${last ? "#3fc9c2" : "#fff"}" stroke="#150e36" stroke-width="5"/>` +
+          (last ? `<path d="M${x - 7} ${y} l5 5 l9 -10" stroke="#150e36" stroke-width="3" fill="none" stroke-linecap="round"/>` : `<circle cx="${x}" cy="${y}" r="4" fill="#6d3ee8"/>`) +
+          `<text x="${x}" y="${y + 46}" fill="#fff" font-size="16" font-weight="600" text-anchor="middle">${s.name}</text>` +
+          `<text x="${x}" y="${y + 68}" fill="#b9aee8" font-size="13" text-anchor="middle">${s.sub}</text></a>`;
+      });
+    }
+    svg.innerHTML = out;
+  };
+  const sizeRoute = () => { box.style.minHeight = (box.clientWidth < 620 ? 300 : 200) + "px"; draw(); };
+  const routeObserver = new ResizeObserver(sizeRoute);
+  routeObserver.observe(box);
+
+  document.querySelectorAll(".copy").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const text = button.parentElement.querySelector("pre").textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        button.textContent = "Copied";
+      } catch {
+        button.textContent = "Select and copy";
+      }
+      setTimeout(() => { button.textContent = "Copy"; }, 1800);
+    });
+  });
+}
+</script>
+</body>
+</html>

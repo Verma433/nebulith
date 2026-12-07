@@ -5,6 +5,7 @@ export interface JsonSchema {
   title?: string;
   description?: string;
   docs?: string;
+  browse?: Browse;
   default?: unknown;
   const?: unknown;
   enum?: (string | number)[];
@@ -24,9 +25,12 @@ export interface JsonSchema {
   minItems?: number;
 }
 
+export type Browse = "file" | "directory";
+
 export interface FieldInfo {
   description?: string;
   docs?: string;
+  browse?: Browse;
   hasDefault: boolean;
   default?: unknown;
   nullable: boolean;
@@ -59,7 +63,7 @@ export type FieldKind =
 
 export type Field = FieldKind & { info: FieldInfo };
 
-const ANNOTATIONS = ["description", "docs", "default"] as const;
+const ANNOTATIONS = ["description", "docs", "browse", "default"] as const;
 
 export function resolve(node: JsonSchema, root: JsonSchema): JsonSchema {
   if (!node.$ref) return node;
@@ -75,6 +79,7 @@ export function classify(node: JsonSchema, root: JsonSchema): Field {
   const info: FieldInfo = {
     description: schema.description,
     docs: schema.docs,
+    browse: schema.browse,
     hasDefault: "default" in schema,
     default: schema.default,
     nullable: false,

@@ -1,12 +1,14 @@
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+
+use crate::runtime::{hide_console, launcher};
 
 const READY_TIMEOUT: Duration = Duration::from_secs(180);
 const RESTART_DELAY: Duration = Duration::from_secs(3);
@@ -41,10 +43,11 @@ pub struct ControlPlane {
     stopping: AtomicBool,
     token: String,
     state_dir: PathBuf,
+    resource_dir: Option<PathBuf>,
 }
 
 impl ControlPlane {
-    pub fn new(state_dir: PathBuf) -> Arc<Self> {
+    pub fn new(state_dir: PathBuf, resource_dir: Option<PathBuf>) -> Arc<Self> {
         Arc::new(Self {
             state: Mutex::new(State::Starting),
             changed: Condvar::new(),
@@ -52,6 +55,7 @@ impl ControlPlane {
             stopping: AtomicBool::new(false),
             token: session_token(),
             state_dir,
+            resource_dir,
         })
     }
 
@@ -117,7 +121,7 @@ impl ControlPlane {
         let log = File::create(self.state_dir.join("control-plane.log"))
             .map_err(|error| error.to_string())?;
 
-        let mut command = launcher()?;
+        let mut command = launcher(self.resource_dir.as_deref(), &self.state_dir)?;
         command
             .args(["serve", "--port", &port.to_string(), "--ready-file"])
             .arg(&ready_file)
@@ -191,42 +195,11 @@ impl ControlPlane {
     }
 }
 
-/// Picks how to run Nebulith: `NEBULITH_PYTHON` names an interpreter with nebulith installed;
-/// development builds fall back to `uv run` in this repository.
-fn launcher() -> Result<Command, String> {
-    if let Ok(python) = std::env::var("NEBULITH_PYTHON") {
-        let mut command = Command::new(python);
-        command.args(["-m", "nebulith"]);
-        return Ok(command);
-    }
-    if cfg!(debug_assertions) {
-        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        let mut command = Command::new("uv");
-        command
-            .arg("run")
-            .arg("--project")
-            .arg(repository)
-            .arg("nebulith");
-        return Ok(command);
-    }
-    Err("set NEBULITH_PYTHON to a Python interpreter that has nebulith[server] installed".into())
-}
-
 fn session_token() -> String {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).expect("the operating system provides randomness");
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
-
-#[cfg(windows)]
-fn hide_console(command: &mut Command) {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    command.creation_flags(CREATE_NO_WINDOW);
-}
-
-#[cfg(not(windows))]
-fn hide_console(_command: &mut Command) {}
 
 #[cfg(test)]
 mod tests {
@@ -242,7 +215,7 @@ mod tests {
 
     #[test]
     fn waiting_reports_a_failed_start() {
-        let plane = ControlPlane::new(std::env::temp_dir());
+        let plane = ControlPlane::new(std::env::temp_dir(), None);
         plane.set(State::Failed("broken".into()));
         assert_eq!(
             plane.wait_for_connection(Duration::from_millis(10)).err(),
@@ -252,7 +225,7 @@ mod tests {
 
     #[test]
     fn waiting_returns_the_ready_connection() {
-        let plane = ControlPlane::new(std::env::temp_dir());
+        let plane = ControlPlane::new(std::env::temp_dir(), None);
         plane.set(State::Ready(Connection {
             base_url: "http://127.0.0.1:1".into(),
             token: "t".into(),
@@ -268,7 +241,7 @@ mod tests {
 
     #[test]
     fn waiting_times_out_while_starting() {
-        let plane = ControlPlane::new(std::env::temp_dir());
+        let plane = ControlPlane::new(std::env::temp_dir(), None);
         assert!(
             plane
                 .wait_for_connection(Duration::from_millis(20))

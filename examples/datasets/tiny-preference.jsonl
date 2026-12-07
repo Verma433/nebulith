@@ -1,0 +1,16 @@
+{"prompt": "What is 51 minus 5?", "chosen": "51 - 5 = 46.", "rejected": "51 - 5 = 43."}
+{"prompt": "What is 19 plus 27?", "chosen": "19 + 27 = 46.", "rejected": "19 + 27 = 47."}
+{"prompt": "What is 84 plus 2?", "chosen": "84 + 2 = 86.", "rejected": "84 + 2 = 83."}
+{"prompt": "What is 21 minus 14?", "chosen": "21 - 14 = 7.", "rejected": "21 - 14 = 4."}
+{"prompt": "What is 40 minus 3?", "chosen": "40 - 3 = 37.", "rejected": "40 - 3 = 34."}
+{"prompt": "What is 82 plus 4?", "chosen": "82 + 4 = 86.", "rejected": "82 + 4 = 96."}
+{"prompt": "What is 17 minus 19?", "chosen": "17 - 19 = -2.", "rejected": "17 - 19 = -5."}
+{"prompt": "What is 38 plus 2?", "chosen": "38 + 2 = 40.", "rejected": "38 + 2 = 41."}
+{"prompt": "What is 63 plus 5?", "chosen": "63 + 5 = 68.", "rejected": "63 + 5 = 78."}
+{"prompt": "What is 49 plus 18?", "chosen": "49 + 18 = 67.", "rejected": "49 + 18 = 64."}
+{"prompt": "What is 84 plus 19?", "chosen": "84 + 19 = 103.", "rejected": "84 + 19 = 104."}
+{"prompt": "What is 22 plus 18?", "chosen": "22 + 18 = 40.", "rejected": "22 + 18 = 50."}
+{"prompt": "What is 17 plus 20?", "chosen": "17 + 20 = 37.", "rejected": "17 + 20 = 39."}
+{"prompt": "What is 78 minus 14?", "chosen": "78 - 14 = 64.", "rejected": "78 - 14 = 66."}
+{"prompt": "What is 84 minus 30?", "chosen": "84 - 30 = 54.", "rejected": "84 - 30 = 55."}
+{"prompt": "What is 48 plus 8?", "chosen": "48 + 8 = 56.", "rejected": "48 + 8 = 55."}

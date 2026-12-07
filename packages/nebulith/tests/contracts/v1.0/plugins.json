@@ -1,0 +1,225 @@
+{
+  "CloudProvider": {
+    "kind": "class",
+    "methods": {
+      "launch": "(self, request: nebulith.plugins.api.InstanceRequest) -> nebulith.plugins.api.Instance",
+      "describe": "(self, instance_id: str, options: Any) -> nebulith.plugins.api.Instance",
+      "terminate": "(self, instance_id: str, options: Any) -> None"
+    }
+  },
+  "CloudProviderError": {
+    "kind": "class",
+    "methods": {}
+  },
+  "DataLoader": {
+    "kind": "class",
+    "methods": {
+      "load": "(self, source: nebulith.spec.data.DatasetSource, options: Any, *, streaming: bool) -> 'Dataset | IterableDataset'"
+    }
+  },
+  "EngineExitError": {
+    "kind": "class",
+    "methods": {}
+  },
+  "ExportContext": {
+    "kind": "dataclass",
+    "fields": [
+      "job",
+      "options",
+      "weights",
+      "merged",
+      "directory"
+    ]
+  },
+  "Exporter": {
+    "kind": "class",
+    "methods": {
+      "export": "(self, context: nebulith.plugins.api.ExportContext) -> pathlib.Path | str"
+    }
+  },
+  "Group": {
+    "kind": "enum",
+    "members": [
+      "nebulith.engines",
+      "nebulith.data_loaders",
+      "nebulith.exporters",
+      "nebulith.trackers",
+      "nebulith.schedulers",
+      "nebulith.providers"
+    ]
+  },
+  "Instance": {
+    "kind": "dataclass",
+    "fields": [
+      "id",
+      "state",
+      "host",
+      "port",
+      "user",
+      "host_key",
+      "hourly_price",
+      "message"
+    ]
+  },
+  "InstanceRequest": {
+    "kind": "dataclass",
+    "fields": [
+      "target",
+      "name",
+      "ssh_public_key",
+      "options"
+    ]
+  },
+  "InstanceState": {
+    "kind": "enum",
+    "members": [
+      "pending",
+      "running",
+      "terminated"
+    ]
+  },
+  "PLUGIN_API_VERSION": {
+    "kind": "value",
+    "value": 1
+  },
+  "Plugin": {
+    "kind": "class",
+    "methods": {
+      "parse_options": "(self, raw: collections.abc.Mapping[str, typing.Any]) -> Any",
+      "check": "(self, job: nebulith.spec.job.TrainingJob, options: Any) -> collections.abc.Iterable[nebulith.spec.issues.SpecIssue]"
+    }
+  },
+  "PluginError": {
+    "kind": "class",
+    "methods": {}
+  },
+  "PluginInfo": {
+    "kind": "dataclass",
+    "fields": [
+      "group",
+      "name",
+      "target",
+      "builtin",
+      "distribution",
+      "version",
+      "description",
+      "error"
+    ]
+  },
+  "PluginReference": {
+    "kind": "dataclass",
+    "fields": [
+      "group",
+      "name",
+      "location",
+      "options",
+      "options_location"
+    ]
+  },
+  "RUNTIME_GROUPS": {
+    "kind": "values",
+    "values": [
+      "nebulith.data_loaders",
+      "nebulith.engines",
+      "nebulith.exporters",
+      "nebulith.trackers"
+    ]
+  },
+  "Scheduler": {
+    "kind": "class",
+    "methods": {
+      "submit": "(self, context: nebulith.plugins.api.SchedulerContext) -> str",
+      "poll": "(self, job_id: str, options: Any) -> int | None",
+      "cancel": "(self, job_id: str, options: Any) -> None"
+    }
+  },
+  "SchedulerContext": {
+    "kind": "dataclass",
+    "fields": [
+      "job",
+      "options",
+      "run_directory",
+      "command",
+      "environment",
+      "log_file"
+    ]
+  },
+  "Tracker": {
+    "kind": "class",
+    "methods": {
+      "start": "(self, job: nebulith.spec.job.TrainingJob, options: Any, run_id: str) -> None",
+      "log": "(self, metrics: collections.abc.Mapping[str, float], step: int | None) -> None",
+      "finish": "(self, outcome: str) -> None"
+    }
+  },
+  "TrackerSink": {
+    "kind": "class",
+    "methods": {
+      "emit": "(self, event_type: nebulith.events.log.EventType, data: collections.abc.Mapping[str, typing.Any] | None = None, *, step: int | None = None) -> None",
+      "close": "(self) -> None"
+    }
+  },
+  "TrainingContext": {
+    "kind": "dataclass",
+    "fields": [
+      "job",
+      "options",
+      "run_directory",
+      "checkpoints",
+      "artifacts",
+      "resume_from",
+      "events",
+      "primary"
+    ]
+  },
+  "TrainingEngine": {
+    "kind": "class",
+    "methods": {
+      "train": "(self, context: nebulith.plugins.api.TrainingContext) -> nebulith.plugins.api.TrainingResult"
+    }
+  },
+  "TrainingResult": {
+    "kind": "dataclass",
+    "fields": [
+      "global_step",
+      "weights",
+      "metrics"
+    ]
+  },
+  "check": {
+    "kind": "function",
+    "signature": "(job: nebulith.spec.job.TrainingJob, *, require: collections.abc.Collection[nebulith.plugins.api.Group] = ()) -> list[nebulith.spec.issues.SpecIssue]"
+  },
+  "follow_output": {
+    "kind": "function",
+    "signature": "(on_line: collections.abc.Callable[[str], None]) -> collections.abc.Iterator[None]"
+  },
+  "installed": {
+    "kind": "function",
+    "signature": "() -> list[nebulith.plugins.registry.PluginInfo]"
+  },
+  "load": {
+    "kind": "function",
+    "signature": "(group: nebulith.plugins.api.Group, name: str) -> nebulith.plugins.api.Plugin"
+  },
+  "names": {
+    "kind": "function",
+    "signature": "(group: nebulith.plugins.api.Group) -> list[str]"
+  },
+  "references": {
+    "kind": "function",
+    "signature": "(job: nebulith.spec.job.TrainingJob) -> collections.abc.Iterator[nebulith.plugins.checks.PluginReference]"
+  },
+  "refresh": {
+    "kind": "function",
+    "signature": "() -> None"
+  },
+  "register_base": {
+    "kind": "function",
+    "signature": "(group: nebulith.plugins.api.Group, base: type[nebulith.plugins.api.Plugin]) -> None"
+  },
+  "run_entry_point": {
+    "kind": "function",
+    "signature": "(argv: collections.abc.Sequence[str], *, module: str | None = None, script: pathlib.Path | None = None) -> None"
+  }
+}

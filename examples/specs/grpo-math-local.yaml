@@ -1,0 +1,51 @@
+apiVersion: nebulith/v1
+kind: TrainingJob
+
+metadata:
+  name: qwen-arithmetic-grpo
+  tags: [grpo, lora, rl]
+
+model:
+  source: hf
+  id: Qwen/Qwen2.5-0.5B-Instruct
+  dtype: bfloat16
+
+data:
+  schema: prompt
+  train:
+    - path: ../datasets/tiny-math-prompts.jsonl
+      format: jsonl
+  preprocessing:
+    max_seq_length: 256
+
+training:
+  objective:
+    type: grpo
+    num_generations: 4
+    max_completion_length: 32
+    rewards:
+      - type: python
+        path: ../rewards/arithmetic.py
+        function: final_answer
+      - type: match
+        column: answer
+        weight: 0.5
+      - type: length
+        target: 8
+        weight: 0.1
+  adapter:
+    type: lora
+    r: 16
+  hyperparameters:
+    max_steps: 100
+    learning_rate: 1.0e-5
+    per_device_batch_size: 4
+  precision: bf16
+
+resources:
+  target: local
+  gpus_per_node: 1
+
+output:
+  exports:
+    - type: merged

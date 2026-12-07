@@ -5,6 +5,7 @@ import { LogoMark } from "@/components/logo";
 import { ApiProvider } from "@/features/connection/api-context";
 import { ConnectPage } from "@/features/connection/connect-page";
 import { useConnection } from "@/features/connection/store";
+import { SignInPage } from "@/features/session/sign-in-page";
 import { applyTheme, useTheme } from "@/features/theme/store";
 import { ApiError } from "@/lib/api/errors";
 import { createAppRouter } from "./router";
@@ -45,6 +46,7 @@ export function App() {
       </div>
     );
   }
+  if (status === "signin") return <SignInPage />;
   if (!connection || !queryClient) return <ConnectPage />;
 
   return (

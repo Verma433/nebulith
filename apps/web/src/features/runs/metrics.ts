@@ -1,4 +1,4 @@
-import type { RunEvent } from "@/lib/api/types";
+import type { GpuSample, RunEvent, SystemSample } from "@/lib/api/types";
 import { bytes, metric } from "@/lib/format";
 import { humanize } from "@/lib/spec/schema";
 
@@ -20,7 +20,7 @@ export type AlignedData = [number[], ...(number | null)[][]];
 const KNOWN: ChartSpec[] = [
   { id: "loss", title: "Loss", keys: ["loss", "eval_loss"], format: metric },
   { id: "perplexity", title: "Perplexity", keys: ["eval_perplexity"], format: metric },
-  { id: "lr", title: "Learning rate", keys: ["learning_rate"], format: metric },
+  { id: "lr", title: "Learning rate", keys: ["learning_rate"], format: metric, axis: metric },
   { id: "grad", title: "Gradient norm", keys: ["grad_norm"], format: metric },
   { id: "throughput", title: "Tokens per second", keys: ["tokens_per_second"], format: metric },
   {
@@ -104,4 +104,80 @@ export function aligned(series: Map<string, Series>, keys: string[]): AlignedDat
 export function latest(series: Map<string, Series>, key: string): number | null {
   const values = series.get(key)?.values;
   return values?.length ? (values[values.length - 1] as number) : null;
+}
+
+export interface SystemCharts {
+  series: Map<string, Series>;
+  charts: ChartSpec[];
+  labels: Record<string, string>;
+  latest: SystemSample | null;
+}
+
+const percent = (value: number) => `${Math.round(value)}%`;
+const celsius = (value: number) => `${Math.round(value)} °C`;
+const watts = (value: number) => `${Math.round(value)} W`;
+
+const GPU_FIELDS: {
+  field: keyof GpuSample;
+  id: string;
+  title: string;
+  format: ChartSpec["format"];
+}[] = [
+  { field: "utilization", id: "utilization", title: "GPU utilization", format: percent },
+  { field: "memory_used_bytes", id: "memory", title: "GPU memory used", format: bytes },
+  { field: "temperature", id: "temperature", title: "GPU temperature", format: celsius },
+  { field: "power_watts", id: "power", title: "GPU power", format: watts },
+];
+
+export function collectSystem(events: readonly RunEvent[]): SystemCharts {
+  const series = new Map<string, Series>();
+  const labels: Record<string, string> = {};
+  let latest: SystemSample | null = null;
+  const push = (key: string, time: number, value: number | null | undefined) => {
+    if (value == null || !Number.isFinite(value)) return;
+    let entry = series.get(key);
+    if (!entry) {
+      entry = { steps: [], values: [] };
+      series.set(key, entry);
+    }
+    entry.steps.push(time);
+    entry.values.push(value);
+  };
+  for (const event of events) {
+    if (event.type !== "system") continue;
+    const sample = event.data as unknown as SystemSample;
+    const time = Date.parse(event.ts) / 1000;
+    latest = sample;
+    for (const gpu of sample.gpus ?? []) {
+      for (const { field, id } of GPU_FIELDS) {
+        const key = `gpu${gpu.index}.${id}`;
+        labels[key] = `GPU ${gpu.index}`;
+        push(key, time, gpu[field] as number | null | undefined);
+      }
+    }
+    push("cpu", time, sample.cpu_percent);
+    push("memory", time, sample.memory_used_bytes);
+  }
+  labels.cpu = "CPU";
+  labels.memory = "RAM";
+  const keysOf = (id: string) =>
+    [...series.keys()].filter((key) => key.startsWith("gpu") && key.endsWith(`.${id}`)).sort();
+  const charts: ChartSpec[] = [
+    ...GPU_FIELDS.map(({ id, title, format }) => ({
+      id: `system-${id}`,
+      title,
+      keys: keysOf(id),
+      format,
+      axis: format,
+    })),
+    { id: "system-cpu", title: "CPU utilization", keys: ["cpu"], format: percent, axis: percent },
+    {
+      id: "system-memory",
+      title: "Host memory used",
+      keys: ["memory"],
+      format: bytes,
+      axis: bytes,
+    },
+  ].filter((chart) => chart.keys.some((key) => (series.get(key)?.steps.length ?? 0) >= 2));
+  return { series, charts, labels, latest };
 }

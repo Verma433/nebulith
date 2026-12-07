@@ -85,6 +85,42 @@ jobs:
           pnpm --filter @nebulith/web exec playwright install --with-deps chromium
           pnpm --filter @nebulith/web e2e
 
+  container:
+    name: Container image and Helm chart
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+
+      - name: Lint and render the chart
+        run: |
+          helm lint deploy/helm/nebulith
+          helm template nebulith deploy/helm/nebulith \
+            --set database.url=postgresql://nebulith@db/nebulith --set ingress.enabled=true > /dev/null
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: nebulith:ci
+
+      - name: Smoke test
+        run: |
+          docker run -d --name nebulith -p 8470:8470 nebulith:ci
+          for attempt in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8470/api/v1/health && break
+            sleep 2
+          done
+          echo 'correct horse battery staple' | docker exec -i nebulith \
+            nebulith users add admin --role admin --password-stdin
+          curl -fsS http://127.0.0.1:8470/api/v1/auth/session | grep '"mode":"multi"'
+          docker exec nebulith id -u | grep -x 10001
+
   desktop:
     name: Desktop shell
     runs-on: windows-latest

@@ -6,7 +6,10 @@ from pydantic import Field
 from nebulith.spec._base import (
     HF_ATTENTION_DOCS,
     HF_CHAT_TEMPLATE_DOCS,
+    HF_CONFIG_DOCS,
     HF_QUANTIZATION_DOCS,
+    HF_SEQ2SEQ_DOCS,
+    HF_TOKENIZERS_DOCS,
     SpecModel,
     param,
 )
@@ -21,6 +24,18 @@ class DType(StrEnum):
     @property
     def bytes(self) -> int:
         return 4 if self is DType.FLOAT32 else 2
+
+
+class ModelArchitecture(StrEnum):
+    CAUSAL = "causal"
+    SEQ2SEQ = "seq2seq"
+    VISION = "vision"
+
+
+class TokenizerAlgorithm(StrEnum):
+    BPE = "bpe"
+    UNIGRAM = "unigram"
+    WORDPIECE = "wordpiece"
 
 
 class AttentionImplementation(StrEnum):
@@ -58,6 +73,13 @@ class Quantization(SpecModel):
 
 
 class _ModelBase(SpecModel):
+    architecture: ModelArchitecture = param(
+        ModelArchitecture.CAUSAL,
+        description="causal for decoder-only language models; seq2seq for encoder-decoder "
+        "models such as T5 or BART; vision for image-text-to-text models such as Qwen2.5-VL, "
+        "Gemma 3, SmolVLM or LLaVA, trained on chats with images.",
+        docs=HF_SEQ2SEQ_DOCS,
+    )
     trust_remote_code: bool = param(
         default=False,
         description="Execute Python code shipped with the model. Enable only for trusted sources.",
@@ -92,28 +114,69 @@ class HubModel(_ModelBase):
 
 class LocalModel(_ModelBase):
     source: Literal["local"] = param(description="Load from a directory on the compute target.")
-    path: str = param(description="Directory containing config.json and weights.", min_length=1)
+    path: str = param(
+        description="Directory containing config.json and weights.",
+        browse="directory",
+        min_length=1,
+    )
 
 
 class ConfigModel(_ModelBase):
     source: Literal["config"] = param(description="Initialize random weights from a configuration.")
     config: str | dict[str, Any] = param(
-        description="Path to a config.json on the compute target, or the configuration inline."
+        description="Path to a config.json on the compute target, or the configuration inline. "
+        "It needs model_type, e.g. llama, and the architecture's sizes.",
+        docs=HF_CONFIG_DOCS,
+    )
+    overrides: dict[str, Any] = param(
+        default_factory=dict,
+        description="Values that replace those of the configuration, e.g. num_hidden_layers: 4.",
     )
 
 
 ModelSpec = Annotated[HubModel | LocalModel | ConfigModel, Field(discriminator="source")]
 
 
+class TokenizerTraining(SpecModel):
+    algorithm: TokenizerAlgorithm = param(
+        TokenizerAlgorithm.BPE,
+        description="bpe is byte-level, as in GPT-2 and Llama 3; unigram as in T5; wordpiece as "
+        "in BERT.",
+        docs=HF_TOKENIZERS_DOCS,
+    )
+    vocab_size: int = param(32_000, description="Vocabulary size to learn.", ge=256, le=1_048_576)
+    min_frequency: int = param(
+        2, description="Fewest occurrences for a merge or piece to be learned.", ge=1
+    )
+    max_samples: int | None = param(
+        None, description="Read at most this many training samples. Defaults to all.", ge=1
+    )
+    bos_token: str = param("<s>", description="Beginning-of-sequence token.", min_length=1)
+    eos_token: str = param("</s>", description="End-of-sequence token.", min_length=1)
+    pad_token: str = param("<pad>", description="Padding token.", min_length=1)
+    unk_token: str = param("<unk>", description="Unknown-character token.", min_length=1)
+    special_tokens: list[Annotated[str, Field(min_length=1)]] = param(
+        default_factory=list, description="More tokens that are never split."
+    )
+
+
 class Tokenizer(SpecModel):
     path: str | None = param(
-        None, description="Tokenizer location. Defaults to the model's own tokenizer."
+        None,
+        description="Tokenizer location. Defaults to the model's own tokenizer.",
+        browse="directory",
     )
     chat_template: str | None = param(
         None,
         description="Jinja chat template, inline or as a file path. Defaults to the model's.",
         docs=HF_CHAT_TEMPLATE_DOCS,
+        browse="file",
     )
     pad_token: str | None = param(
         None, description="Padding token. Defaults to the tokenizer's, or EOS if it has none."
+    )
+    train: TokenizerTraining | None = param(
+        None,
+        description="Train a new tokenizer on the training data before the model is built. "
+        "For models built from a configuration.",
     )

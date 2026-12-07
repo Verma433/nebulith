@@ -6,7 +6,18 @@ export type ApiClient = Client<paths>;
 
 export interface Connection {
   baseUrl: string;
-  token: string;
+  token: string | null;
+  csrf?: string | null;
+}
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+export function authHeaders(connection: Connection, method = "GET"): Record<string, string> {
+  if (connection.token) return { Authorization: `Bearer ${connection.token}` };
+  if (connection.csrf && !SAFE_METHODS.has(method.toUpperCase())) {
+    return { "X-CSRF-Token": connection.csrf };
+  }
+  return {};
 }
 
 export function createApiClient(connection: Connection): ApiClient {
@@ -22,7 +33,9 @@ export function createApiClient(connection: Connection): ApiClient {
   });
   client.use({
     onRequest({ request }) {
-      request.headers.set("Authorization", `Bearer ${connection.token}`);
+      for (const [name, value] of Object.entries(authHeaders(connection, request.method))) {
+        request.headers.set(name, value);
+      }
       return request;
     },
   });

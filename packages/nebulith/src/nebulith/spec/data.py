@@ -1,9 +1,16 @@
 from enum import StrEnum
-from typing import Literal, Self
+from typing import Any, Literal, Self
 
 from pydantic import Field, model_validator
 
-from nebulith.spec._base import HF_DATASETS_DOCS, TRL_DOCS, SpecModel, param
+from nebulith.spec._base import (
+    HF_DATASETS_DOCS,
+    HF_STREAMING_DOCS,
+    PLUGIN_NAME_PATTERN,
+    TRL_DOCS,
+    SpecModel,
+    param,
+)
 
 
 class DataSchema(StrEnum):
@@ -13,16 +20,25 @@ class DataSchema(StrEnum):
     CHAT = "chat"
     PREFERENCE = "preference"
     UNPAIRED_PREFERENCE = "unpaired_preference"
+    PROMPT = "prompt"
 
 
 SCHEMA_FIELDS: dict[DataSchema, frozenset[str]] = {
     DataSchema.TEXT: frozenset({"text"}),
     DataSchema.PROMPT_COMPLETION: frozenset({"prompt", "completion"}),
     DataSchema.INSTRUCTION: frozenset({"instruction", "input", "output"}),
-    DataSchema.CHAT: frozenset({"messages"}),
+    DataSchema.CHAT: frozenset({"messages", "images"}),
     DataSchema.PREFERENCE: frozenset({"prompt", "chosen", "rejected"}),
     DataSchema.UNPAIRED_PREFERENCE: frozenset({"prompt", "completion", "label"}),
+    DataSchema.PROMPT: frozenset({"prompt"}),
 }
+
+
+REMOTE_SCHEMES = ("https://", "hf://")
+
+
+def is_remote(path: str) -> bool:
+    return path.startswith(REMOTE_SCHEMES)
 
 
 class DataFormat(StrEnum):
@@ -33,17 +49,34 @@ class DataFormat(StrEnum):
     PARQUET = "parquet"
     ARROW = "arrow"
     TEXT = "text"
+    DOCUMENTS = "documents"
     HF = "hf"
+    PLUGIN = "plugin"
+
+
+_OPAQUE_FORMATS = frozenset({DataFormat.HF, DataFormat.PLUGIN})
 
 
 class DatasetSource(SpecModel):
     path: str = param(
-        description="File, directory or glob on the compute target; a Hub ID when format is hf.",
+        description="File, directory or glob on the compute target; an https:// or hf:// URL; "
+        "a Hub ID when format is hf. {00000..00099} in a path expands to numbered shards.",
+        browse="file",
         min_length=1,
     )
     format: DataFormat = param(description="File format of the dataset.", docs=HF_DATASETS_DOCS)
     subset: str | None = param(None, description="Dataset configuration name (Hub datasets).")
     split: str = param("train", description="Split to read from the source.", min_length=1)
+    revision: str | None = param(
+        None,
+        description="Branch, tag or commit of a Hub dataset. Defaults to the main branch.",
+        min_length=1,
+    )
+    sha256: str | None = param(
+        None,
+        description="Expected SHA-256 of a local dataset. The run fails if the content differs.",
+        pattern=r"^[0-9a-f]{64}$",
+    )
     weight: float = param(
         1.0, description="Relative sampling weight when mixing multiple datasets.", gt=0
     )
@@ -51,6 +84,23 @@ class DatasetSource(SpecModel):
         default_factory=dict,
         description="Maps schema fields to source column names, e.g. messages: conversation.",
     )
+    loader: str | None = param(
+        None,
+        description="Data loader plugin that reads this source; needs format plugin.",
+        pattern=PLUGIN_NAME_PATTERN,
+    )
+    options: dict[str, Any] = param(
+        default_factory=dict, description="Settings of the data loader plugin."
+    )
+
+    @property
+    def remote(self) -> bool:
+        return self.format not in _OPAQUE_FORMATS and is_remote(self.path)
+
+    @property
+    def on_target(self) -> bool:
+        """Whether the path names a file or folder on the compute target."""
+        return self.format not in _OPAQUE_FORMATS and not is_remote(self.path)
 
 
 class ValidationSplit(SpecModel):
@@ -70,6 +120,38 @@ class ValidationSplit(SpecModel):
     @property
     def enabled(self) -> bool:
         return self.split_ratio is not None or bool(self.sources)
+
+
+class PiiKind(StrEnum):
+    EMAIL = "email"
+    PHONE = "phone"
+    IP_ADDRESS = "ip_address"
+    CREDIT_CARD = "credit_card"
+    IBAN = "iban"
+    US_SSN = "us_ssn"
+
+
+class PiiAction(StrEnum):
+    REPORT = "report"
+    REDACT = "redact"
+
+
+class PiiFilter(SpecModel):
+    action: PiiAction = param(
+        PiiAction.REDACT,
+        description="redact replaces what is found with a placeholder; report only counts it.",
+    )
+    kinds: list[PiiKind] = param(
+        default_factory=lambda: list(PiiKind),
+        description="Kinds of personal data to look for.",
+        min_length=1,
+    )
+    placeholder: str = param(
+        "[{kind}]",
+        description="Replacement text; {kind} becomes the kind in capitals, e.g. [EMAIL].",
+        min_length=1,
+        max_length=64,
+    )
 
 
 class Preprocessing(SpecModel):
@@ -93,6 +175,11 @@ class Preprocessing(SpecModel):
     num_proc: int | None = param(
         None, description="Worker processes for preprocessing. Defaults to CPU count.", ge=1
     )
+    pii: PiiFilter | None = param(
+        None,
+        description="Find e-mail addresses, phone numbers, card numbers and similar personal data "
+        "in the samples, and redact or report them before training.",
+    )
 
 
 class DataConfig(SpecModel):
@@ -107,4 +194,10 @@ class DataConfig(SpecModel):
     )
     preprocessing: Preprocessing = param(
         default_factory=Preprocessing, description="Tokenization and sample preparation."
+    )
+    streaming: bool = param(
+        default=False,
+        description="Read the data as a stream instead of loading it first, for datasets larger "
+        "than memory or disk. Needs max_steps.",
+        docs=HF_STREAMING_DOCS,
     )

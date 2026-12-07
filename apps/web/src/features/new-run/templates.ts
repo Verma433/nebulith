@@ -47,6 +47,70 @@ export const TEMPLATES: Template[] = [
     },
   },
   {
+    id: "vision-lora",
+    name: "Vision-language LoRA",
+    description: "Fine-tune an image-text-to-text model on chats with an images column.",
+    spec: {
+      ...HEADER,
+      metadata: { name: "vision-lora" },
+      model: { source: "hf", id: "HuggingFaceTB/SmolVLM-256M-Instruct", architecture: "vision" },
+      data: {
+        schema: "chat",
+        train: [{ path: "", format: "jsonl" }],
+        preprocessing: { max_seq_length: 4096 },
+      },
+      training: {
+        objective: { type: "sft" },
+        adapter: { type: "lora" },
+        hyperparameters: { per_device_batch_size: 2 },
+      },
+    },
+  },
+  {
+    id: "grpo-lora",
+    name: "GRPO with rewards",
+    description: "Online RL from prompts: sample completions and learn from reward functions.",
+    spec: {
+      ...HEADER,
+      metadata: { name: "grpo-lora" },
+      model: { source: "hf", id: "Qwen/Qwen2.5-0.5B-Instruct" },
+      data: {
+        schema: "prompt",
+        train: [{ path: "", format: "jsonl" }],
+        preprocessing: { max_seq_length: 512 },
+      },
+      training: {
+        objective: {
+          type: "grpo",
+          num_generations: 4,
+          rewards: [
+            { type: "match", column: "answer" },
+            { type: "length", target: 64, weight: 0.1 },
+          ],
+        },
+        adapter: { type: "lora" },
+        hyperparameters: { per_device_batch_size: 4, learning_rate: 0.00001 },
+      },
+    },
+  },
+  {
+    id: "reward-model",
+    name: "Reward model",
+    description: "Train a model that scores responses from chosen and rejected pairs.",
+    spec: {
+      ...HEADER,
+      metadata: { name: "reward-model" },
+      model: { source: "hf", id: "Qwen/Qwen2.5-0.5B-Instruct" },
+      data: { schema: "preference", train: [{ path: "", format: "jsonl" }] },
+      training: {
+        objective: { type: "reward" },
+        adapter: { type: "lora" },
+        hyperparameters: { per_device_batch_size: 4 },
+      },
+      output: { exports: [{ type: "merged" }] },
+    },
+  },
+  {
     id: "cpu-smoke",
     name: "CPU smoke test",
     description: "Pretrain a tiny random model for a few steps to check the setup end to end.",

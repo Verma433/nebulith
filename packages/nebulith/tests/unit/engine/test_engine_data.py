@@ -1,15 +1,23 @@
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
-from datasets import Dataset
+from datasets import Dataset, IterableDataset
 
-from nebulith.engine.data import deduplicate, load_splits, read_source, to_trainer_format
+from nebulith.engine.data import (
+    deduplicate,
+    load_splits,
+    pii_summary,
+    raw_rows,
+    read_source,
+    to_trainer_format,
+    training_rows,
+)
 from nebulith.engine.errors import DataError
 from nebulith.spec import TrainingJob, with_changes
-from nebulith.spec.data import DataFormat, DataSchema, DatasetSource
+from nebulith.spec.data import DataFormat, DataSchema, DatasetSource, PiiFilter
 
 CHAT = [
     {"role": "user", "content": "What is 2 plus 2?"},
@@ -126,6 +134,158 @@ def test_load_splits_dedupes_and_holds_out_validation(job: TrainingJob, tmp_path
 
     train, evaluation = load_splits(job, conversational=False)
 
-    assert evaluation is not None
+    assert isinstance(train, Dataset)
+    assert isinstance(evaluation, Dataset)
     assert (len(train), len(evaluation)) == (15, 5)
     assert set(train["text"]).isdisjoint(evaluation["text"])
+
+
+def test_documents_become_text_rows(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text("# Notes\n\nalpha", encoding="utf-8")
+    (tmp_path / "b.html").write_text("<p>beta</p>", encoding="utf-8")
+    (tmp_path / "blank.txt").write_text("", encoding="utf-8")
+    source = DatasetSource(path=str(tmp_path), format=DataFormat.DOCUMENTS)
+
+    dataset = read_source(source, DataSchema.TEXT)
+
+    assert dataset.column_names == ["text"]
+    assert dataset["text"] == ["Notes\n\nalpha", "beta"]
+
+
+def test_streamed_shards_are_read_lazily_and_mapped(job: TrainingJob, tmp_path: Path) -> None:
+    for shard in range(3):
+        rows = [{"body": f"shard {shard} row {row}", "id": row} for row in range(4)]
+        _write_jsonl(tmp_path / f"part-{shard:02d}.jsonl", rows)
+    streamed = with_changes(
+        job,
+        {
+            "data.schema": "text",
+            "data.streaming": True,
+            "data.train": [
+                {
+                    "path": str(tmp_path / "part-{00..02}.jsonl"),
+                    "format": "jsonl",
+                    "columns": {"text": "body"},
+                }
+            ],
+            "training.objective": "continued_pretrain",
+            "training.hyperparameters.max_steps": 10,
+        },
+    )
+
+    train, evaluation = load_splits(streamed, conversational=False)
+
+    assert isinstance(train, IterableDataset)
+    assert evaluation is None
+    texts = sorted(row["text"] for row in train)
+    assert len(texts) == 12
+    assert texts[0] == "shard 0 row 0"
+    assert set(next(iter(train))) == {"text"}
+
+
+def test_raw_rows_and_training_rows_stream_the_samples(job: TrainingJob, tmp_path: Path) -> None:
+    path = _write_jsonl(tmp_path / "data.jsonl", [{"text": "a"}, {"text": "b"}])
+    source = DatasetSource(path=str(path), format=DataFormat.JSONL)
+    text_job = with_changes(job, {"data.schema": "text", "data.train": [source.model_dump()]})
+
+    assert list(raw_rows(source)) == [{"text": "a"}, {"text": "b"}]
+    assert list(training_rows(text_job)) == [{"text": "a"}, {"text": "b"}]
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+def test_personal_data_is_redacted_before_training(
+    job: TrainingJob, tmp_path: Path, *, streaming: bool
+) -> None:
+    rows = [{"text": f"row {index} from user{index}@example.com"} for index in range(4)]
+    path = _write_jsonl(tmp_path / "pii.jsonl", rows)
+    changes: dict[str, Any] = {
+        "data.schema": "text",
+        "data.train": [{"path": str(path), "format": "jsonl"}],
+        "data.preprocessing.pii": {"action": "redact", "placeholder": "<{kind}>"},
+        "training.objective": "continued_pretrain",
+    }
+    if streaming:
+        changes |= {"data.streaming": True, "training.hyperparameters.max_steps": 2}
+    job = with_changes(job, changes)
+
+    train, _evaluation = load_splits(job, conversational=False)
+
+    texts = sorted(str(cast("dict[str, Any]", row)["text"]) for row in train)
+    assert texts == [f"row {index} from <EMAIL>" for index in range(4)]
+
+
+def test_the_summary_counts_personal_data_before_redaction(
+    job: TrainingJob, tmp_path: Path
+) -> None:
+    rows = [{"text": "a@b.io and 10.0.0.1"}, {"text": "clean"}]
+    path = _write_jsonl(tmp_path / "pii.jsonl", rows)
+    job = with_changes(
+        job, {"data.schema": "text", "data.train": [{"path": str(path), "format": "jsonl"}]}
+    )
+
+    summary = pii_summary(job, PiiFilter())
+
+    assert summary == {
+        "rows_scanned": 2,
+        "rows_affected": 1,
+        "matches": {"email": 1, "ip_address": 1},
+    }
+
+
+def _vision_data(tmp_path: Path) -> Path:
+    from PIL import Image  # noqa: PLC0415
+
+    (tmp_path / "images").mkdir()
+    Image.new("RGB", (8, 8), (255, 0, 0)).save(tmp_path / "images" / "red.png")
+    rows = [{"messages": CHAT, "images": ["images/red.png"]}, {"messages": CHAT, "images": []}]
+    return _write_jsonl(tmp_path / "vision.jsonl", rows)
+
+
+def test_vision_runs_load_images_relative_to_the_dataset(job: TrainingJob, tmp_path: Path) -> None:
+    data = _vision_data(tmp_path)
+    vision = with_changes(
+        job, {"data.schema": "chat", "data.train": [{"path": str(data), "format": "jsonl"}]}
+    )
+
+    train, _ = load_splits(vision, conversational=True, vision=True)
+    text_only, _ = load_splits(vision, conversational=True)
+
+    rows = [cast(dict[str, Any], row) for row in cast(Dataset, train)]
+    assert sorted(len(row["images"]) for row in rows) == [0, 1]
+    loaded = next(row["images"][0] for row in rows if row["images"])
+    assert loaded.size == (8, 8)
+    assert "images" not in cast(Dataset, text_only).column_names
+
+
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        ("https://example.com/a.png", "files on the compute target"),
+        ("missing.png", "does not exist"),
+    ],
+)
+def test_vision_runs_refuse_remote_or_missing_images(
+    job: TrainingJob, tmp_path: Path, name: str, message: str
+) -> None:
+    data = _write_jsonl(tmp_path / "vision.jsonl", [{"messages": CHAT, "images": [name]}])
+    vision = with_changes(
+        job, {"data.schema": "chat", "data.train": [{"path": str(data), "format": "jsonl"}]}
+    )
+
+    with pytest.raises(DataError, match=message):
+        load_splits(vision, conversational=True, vision=True)
+
+
+def test_prompt_data_keeps_every_column_for_the_rewards(tmp_path: Path) -> None:
+    path = _write_jsonl(tmp_path / "data.jsonl", [{"question": "What is 2 plus 2?", "answer": "4"}])
+    source = DatasetSource(path=str(path), format=DataFormat.JSONL, columns={"prompt": "question"})
+
+    dataset = read_source(source, DataSchema.PROMPT)
+    chat = to_trainer_format(dataset, DataSchema.PROMPT, conversational=True, completion_only=False)
+    plain = to_trainer_format(
+        dataset, DataSchema.PROMPT, conversational=False, completion_only=False
+    )
+
+    assert sorted(dataset.column_names) == ["answer", "prompt"]
+    assert chat[0] == {"prompt": [{"role": "user", "content": "What is 2 plus 2?"}], "answer": "4"}
+    assert plain[0] == {"prompt": "What is 2 plus 2?", "answer": "4"}

@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from nebulith.events import EventTail, EventType, EventWriter, read_events
@@ -75,3 +76,12 @@ def test_tail_skips_corrupt_lines_and_missing_files(tmp_path: Path) -> None:
         EventType.RUN_STARTED,
         EventType.RUN_FINISHED,
     ]
+
+
+def test_writer_numbers_concurrent_events_uniquely(tmp_path: Path) -> None:
+    path = tmp_path / "events.jsonl"
+
+    with EventWriter(path) as writer, ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda step: writer.emit(EventType.METRIC, step=step), range(400)))
+
+    assert sorted(event.seq for event in read_events(path)) == list(range(1, 401))

@@ -1,8 +1,16 @@
+import asyncio
+import base64
 import json
 import os
-from collections.abc import Callable
+import shutil
+import subprocess
+import sys
+import threading
+import warnings
+from collections.abc import Callable, Iterator
 from copy import deepcopy
 from datetime import UTC, datetime
+from itertools import count
 from pathlib import Path
 from typing import Any
 
@@ -33,15 +41,64 @@ LLAMA3_8B_CONFIG: dict[str, Any] = {
 }
 
 
+REMOTE_ENV = "NEBULITH_TEST_REMOTE"
+WSL_DISTRO = os.environ.get("NEBULITH_TEST_WSL_DISTRO", "Ubuntu")
+WSL_HOME = "/tmp/nebulith-remote-test"  # noqa: S108
+_DATABASES = count()
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--postgres",
+        action="store_true",
+        help="Run the server tests against PostgreSQL (started with pgserver) instead of SQLite.",
+    )
+
+
+@pytest.fixture(scope="session")
+def postgres_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
+    pgserver = pytest.importorskip("pgserver")
+    server = pgserver.get_server(tmp_path_factory.mktemp("postgres"), cleanup_mode="stop")
+    yield server
+    server.cleanup()
+
+
+@pytest.fixture
+def postgres_url(postgres_server: Any) -> str:
+    """A fresh, empty PostgreSQL database for one test."""
+    asyncpg = pytest.importorskip("asyncpg")
+    name = f"nebulith_{os.getpid()}_{next(_DATABASES)}"
+
+    async def create() -> None:
+        connection = await asyncpg.connect(postgres_server.get_uri())
+        try:
+            await connection.execute(f"CREATE DATABASE {name}")
+        finally:
+            await connection.close()
+
+    asyncio.run(create())
+    uri: str = postgres_server.get_uri(name)
+    return uri
+
+
+@pytest.fixture
+def database_url(request: pytest.FixtureRequest) -> str | None:
+    """The database server tests use: SQLite by default, PostgreSQL with --postgres."""
+    if request.config.getoption("--postgres"):
+        url: str = request.getfixturevalue("postgres_url")
+        return url
+    return None
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     needs_gpu = any("gpu" in item.keywords for item in items)
     has_gpu = needs_gpu and bool(probe_nvidia().gpus)
-    has_ssh_target = bool(os.environ.get("NEBULITH_TEST_SSH_TARGET"))
+    wants_remote = bool(os.environ.get(REMOTE_ENV))
     for item in items:
         if "gpu" in item.keywords and not has_gpu:
             item.add_marker(pytest.mark.skip(reason="no NVIDIA GPU detected"))
-        if "remote" in item.keywords and not has_ssh_target:
-            item.add_marker(pytest.mark.skip(reason="NEBULITH_TEST_SSH_TARGET is not set"))
+        if "remote" in item.keywords and not wants_remote:
+            item.add_marker(pytest.mark.skip(reason=f"{REMOTE_ENV} is not set"))
 
 
 @pytest.fixture
@@ -197,3 +254,159 @@ def tiny_job(offline_tokenizer: Path) -> Callable[[dict[str, Any], str], Trainin
         return resolve_paths(job, EXAMPLES / "specs")
 
     return build
+
+
+ShellCommand = Callable[[str], list[str]]
+
+
+class SshTestServer:
+    """An SSH server on 127.0.0.1 that runs each command in a local Linux shell.
+
+    It accepts any client without authentication and allows local port forwarding, so the SSH
+    connector's bootstrap and tunnel run against it as against a real host.
+    """
+
+    def __init__(self, shell: ShellCommand, host_key: Any = None) -> None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            import asyncssh  # noqa: PLC0415
+
+        self._asyncssh = asyncssh
+        self._shell = shell
+        self.host_key = host_key or asyncssh.generate_private_key("ssh-ed25519")
+        self.port = 0
+        self._loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(target=self._loop.run_forever, daemon=True)
+        self._server: Any = None
+
+    def __enter__(self) -> "SshTestServer":
+        self._thread.start()
+        future = asyncio.run_coroutine_threadsafe(self._start(), self._loop)
+        self._server = future.result(timeout=30)
+        self.port = self._server.sockets[0].getsockname()[1]
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        async def stop() -> None:
+            self._server.close()
+            await self._server.wait_closed()
+
+        asyncio.run_coroutine_threadsafe(stop(), self._loop).result(timeout=30)
+        self._loop.call_soon_threadsafe(self._loop.stop)
+        self._thread.join(timeout=10)
+
+    @property
+    def fingerprint(self) -> str:
+        return self.host_key.get_fingerprint("sha256")
+
+    async def _start(self) -> Any:
+        asyncssh = self._asyncssh
+
+        class Server(asyncssh.SSHServer):
+            def begin_auth(self, username: str) -> bool:
+                return False
+
+            def connection_requested(
+                self, dest_host: str, dest_port: int, orig_host: str, orig_port: int
+            ) -> bool:
+                del dest_host, dest_port, orig_host, orig_port
+                return True
+
+        return await asyncssh.create_server(
+            Server,
+            "127.0.0.1",
+            0,
+            server_host_keys=[self.host_key],
+            process_factory=self._handle,
+            encoding=None,
+        )
+
+    async def _handle(self, process: Any) -> None:
+        local = await asyncio.create_subprocess_exec(
+            *self._shell(process.command or "true"),
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        await process.redirect(stdin=local.stdin, stdout=local.stdout, stderr=local.stderr)
+        process.exit(await local.wait())
+        await process.wait_closed()
+
+
+def linux_shell(home: str) -> ShellCommand | None:
+    """Runs commands in bash with HOME set to a scratch folder: natively or through WSL."""
+    if sys.platform == "linux" and shutil.which("bash"):
+        return lambda command: ["env", f"HOME={home}", "bash", "-c", command]
+    if sys.platform == "win32" and shutil.which("wsl.exe"):
+
+        def through_wsl(command: str) -> list[str]:
+            encoded = base64.b64encode(command.encode()).decode()
+            script = f'eval "$(echo {encoded} | base64 -d)"'
+            return ["wsl.exe", "-d", WSL_DISTRO, "-e", "env", f"HOME={home}", "bash", "-c", script]
+
+        return through_wsl
+    return None
+
+
+@pytest.fixture
+def ssh_server() -> Iterator[Callable[..., SshTestServer]]:
+    servers: list[SshTestServer] = []
+
+    def start(shell: ShellCommand | None = None, host_key: Any = None) -> SshTestServer:
+        server = SshTestServer(shell or (lambda _command: ["true"]), host_key)
+        servers.append(server.__enter__())
+        return server
+
+    yield start
+    for server in servers:
+        server.__exit__()
+
+
+@pytest.fixture
+def remote_home(tmp_path: Path) -> Iterator[tuple[ShellCommand, str]]:
+    """A Linux shell whose home folder is private to the test run, kept alive while it runs."""
+    home = str(tmp_path / "home") if sys.platform == "linux" else WSL_HOME
+    shell = linux_shell(home)
+    if shell is None:
+        pytest.skip("remote tests need bash on Linux or WSL on Windows")
+    keepalive = None
+    if sys.platform == "win32":
+        keepalive = subprocess.Popen(shell("sleep infinity"))  # noqa: S603
+    stop_agents = shell(f'pkill -f "{home}/[.]nebulith/runs"; true')
+    subprocess.run(stop_agents, check=False)  # noqa: S603
+    subprocess.run(shell(f'mkdir -p "{home}" && rm -rf "{home}/.nebulith"'), check=True)  # noqa: S603
+    try:
+        yield shell, home
+    finally:
+        subprocess.run(stop_agents, check=False)  # noqa: S603
+        if keepalive is not None:
+            keepalive.kill()
+
+
+@pytest.fixture
+def bash() -> tuple[ShellCommand, str]:
+    """A Linux shell and a scratch folder in it: natively, or in WSL on Windows."""
+    base = "/tmp/nebulith-shell-test"  # noqa: S108
+    shell = linux_shell(base)
+    if shell is None:
+        pytest.skip("needs bash on Linux or WSL on Windows")
+    subprocess.run(shell(f'rm -rf "{base}" && mkdir -p "{base}"'), check=True)  # noqa: S603
+    return shell, base
+
+
+@pytest.fixture
+def example_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """The example plugin package, importable here and in the runs this test starts."""
+    from plugin_packages import install_example_plugins  # noqa: PLC0415
+
+    from nebulith.plugins import refresh  # noqa: PLC0415
+
+    folder = install_example_plugins(tmp_path / "site")
+    monkeypatch.syspath_prepend(str(folder))
+    existing = os.environ.get("PYTHONPATH")
+    monkeypatch.setenv(
+        "PYTHONPATH", os.pathsep.join([str(folder), *([existing] if existing else [])])
+    )
+    refresh()
+    yield folder
+    refresh()

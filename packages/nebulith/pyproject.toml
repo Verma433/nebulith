@@ -1,12 +1,12 @@
 [project]
 name = "nebulith"
-version = "0.1.0.dev0"
+version = "1.0.0"
 description = "Train and fine-tune large language models on your own data and infrastructure."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12"
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: Apache Software License",
@@ -16,6 +16,7 @@ classifiers = [
 dependencies = [
     "huggingface-hub>=0.30",
     "nvidia-ml-py>=12.560",
+    "packaging>=24",
     "psutil>=6.1",
     "pydantic>=2.10",
     "rich>=13.9",
@@ -31,20 +32,43 @@ agent = [
 server = [
     "nebulith[agent]",
     "aiosqlite>=0.22",
+    "asyncssh>=2.20",
     "alembic>=1.20",
     "httpx>=0.29",
     "sqlalchemy[asyncio]>=2.1",
     "websockets>=17",
 ]
 engine = [
-    "accelerate>=1.10",
+    "accelerate>=1.10,<2",
     "bitsandbytes>=0.45; sys_platform != 'darwin'",
-    "datasets>=4.0",
-    "peft>=0.22",
+    "datasets>=4.0,<6",
+    "peft>=0.22,<1",
+    "pypdf>=5.4",
     "safetensors>=0.5",
-    "torch>=2.10",
-    "transformers>=5.26",
-    "trl>=1.19",
+    "torch>=2.10,<3",
+    "transformers>=5.26,<6",
+    "trl>=1.19,<2",
+]
+documents = [
+    "pypdf>=5.4",
+]
+tracking = [
+    "mlflow-skinny>=2.20",
+    "tensorboard>=2.18",
+    "wandb>=0.19",
+]
+sso = [
+    "ldap3>=2.9.1",
+    "lxml>=6.2.1",
+    "pyjwt[crypto]>=2.15.1",
+    "signxml>=5.4.0",
+]
+postgres = [
+    "asyncpg>=0.32.0",
+]
+benchmarks = [
+    "nebulith[engine]",
+    "lm-eval>=0.4",
 ]
 
 [project.scripts]
