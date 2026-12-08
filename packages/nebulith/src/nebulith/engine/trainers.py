@@ -11,6 +11,7 @@ from transformers import (
     Seq2SeqTrainingArguments,
     Trainer,
     TrainerCallback,
+    TrainingArguments,
 )
 from trl import (
     DPOConfig,
@@ -29,6 +30,7 @@ from trl import (
 
 from nebulith.engine.data import AnyDataset, column_names
 from nebulith.engine.errors import UnsupportedFeatureError
+from nebulith.engine.media import MediaChatCollator, SpeechCollator
 from nebulith.engine.models import TrainableModel, load_reward_model
 from nebulith.engine.rewards import reward_functions, reward_weights
 from nebulith.engine.trackers import reporters
@@ -51,6 +53,8 @@ from nebulith.spec.training import (
     Simpo,
 )
 
+MEDIA_CHAT_ARCHITECTURES = frozenset({ModelArchitecture.VISION, ModelArchitecture.MULTIMODAL})
+
 
 def build_trainer(
     job: TrainingJob,
@@ -63,9 +67,18 @@ def build_trainer(
     callbacks: list[TrainerCallback],
     processor: ProcessorMixin | None = None,
 ) -> Trainer:
-    if job.model.architecture is ModelArchitecture.SEQ2SEQ:
+    architecture = job.model.architecture
+    if architecture is ModelArchitecture.SEQ2SEQ:
         return _seq2seq_trainer(
             job, model, tokenizer, train, evaluation, output_dir=output_dir, callbacks=callbacks
+        )
+    if processor is not None and architecture in MEDIA_CHAT_ARCHITECTURES:
+        return _media_chat_trainer(
+            job, model, processor, train, evaluation, output_dir=output_dir, callbacks=callbacks
+        )
+    if processor is not None and architecture is ModelArchitecture.SPEECH:
+        return _speech_trainer(
+            job, model, processor, train, evaluation, output_dir=output_dir, callbacks=callbacks
         )
     config_cls, trainer_cls, specific = _objective(job)
     arguments = training_arguments(job, output_dir) | specific
@@ -125,6 +138,69 @@ def _seq2seq_trainer(
         ),
         processing_class=tokenizer,
         data_collator=DataCollatorForSeq2Seq(tokenizer, model=cast("Any", model)),
+        callbacks=callbacks,
+    )
+
+
+def _media_chat_trainer(
+    job: TrainingJob,
+    model: TrainableModel,
+    processor: ProcessorMixin,
+    train: AnyDataset,
+    evaluation: AnyDataset | None,
+    *,
+    output_dir: Path,
+    callbacks: list[TrainerCallback],
+) -> Trainer:
+    """Chats with images, audio or videos, batched by Nebulith and scored by the model's loss."""
+    preprocessing = job.data.preprocessing
+    collator = MediaChatCollator(
+        processor,
+        max_length=preprocessing.max_seq_length,
+        video_frames=job.data.media.video_frames,
+        completion_only=preprocessing.completion_only_loss,
+    )
+    arguments = training_arguments(job, output_dir) | {"remove_unused_columns": False}
+    return Trainer(
+        model=cast("Any", model),
+        args=TrainingArguments(**_accepted(TrainingArguments, arguments)),
+        train_dataset=cast("Any", train),
+        eval_dataset=cast("Any", evaluation),
+        processing_class=processor,
+        data_collator=collator,
+        callbacks=callbacks,
+    )
+
+
+def _speech_trainer(
+    job: TrainingJob,
+    model: TrainableModel,
+    processor: ProcessorMixin,
+    train: AnyDataset,
+    evaluation: AnyDataset | None,
+    *,
+    output_dir: Path,
+    callbacks: list[TrainerCallback],
+) -> Trainer:
+    """Recordings and transcripts for speech recognizers such as Whisper."""
+    start = getattr(model.config, "decoder_start_token_id", None)
+    collator = SpeechCollator(
+        processor,
+        max_length=job.data.preprocessing.max_seq_length,
+        decoder_start_token_id=start if isinstance(start, int) else None,
+    )
+    arguments = training_arguments(job, output_dir) | {
+        "predict_with_generate": False,
+        "remove_unused_columns": False,
+        "include_num_input_tokens_seen": False,
+    }
+    return Seq2SeqTrainer(
+        model=cast("Any", model),
+        args=Seq2SeqTrainingArguments(**_accepted(Seq2SeqTrainingArguments, arguments)),
+        train_dataset=cast("Any", train),
+        eval_dataset=cast("Any", evaluation),
+        processing_class=processor,
+        data_collator=collator,
         callbacks=callbacks,
     )
 

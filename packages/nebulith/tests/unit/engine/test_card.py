@@ -56,3 +56,15 @@ def test_without_a_license_the_card_points_to_the_base_model(job: TrainingJob) -
     assert "license:" not in card.split("---")[1]
     assert "the base model's license applies" in card
     assert "## Results" not in card
+
+
+def test_media_models_load_with_their_auto_class_and_processor(job: TrainingJob) -> None:
+    facts = CardFacts(kind="merged", provenance=_provenance(), metrics={}, train_rows=4)
+    audio = with_changes(job, {"model.architecture": "multimodal", "data.schema": "chat"})
+    speech = with_changes(job, {"model.architecture": "speech", "data.schema": "transcription"})
+
+    audio_card, speech_card = model_card(audio, facts), model_card(speech, facts)
+
+    assert "AutoModelForMultimodalLM.from_pretrained" in audio_card
+    assert "AutoModelForSpeechSeq2Seq.from_pretrained" in speech_card
+    assert "AutoProcessor.from_pretrained" in speech_card

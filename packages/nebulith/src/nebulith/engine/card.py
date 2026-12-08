@@ -124,6 +124,13 @@ def _configuration(job: TrainingJob) -> str:
     return "## Training configuration\n\n" + "\n".join(rows)
 
 
+PROCESSOR_CLASSES = {
+    ModelArchitecture.VISION: "AutoModelForImageTextToText",
+    ModelArchitecture.MULTIMODAL: "AutoModelForMultimodalLM",
+    ModelArchitecture.SPEECH: "AutoModelForSpeechSeq2Seq",
+}
+
+
 def _results(metrics: Mapping[str, float]) -> str:
     if not metrics:
         return ""
@@ -133,8 +140,8 @@ def _results(metrics: Mapping[str, float]) -> str:
 
 
 def _usage(job: TrainingJob, kind: str) -> str:
-    if job.model.architecture is ModelArchitecture.VISION:
-        return _vision_usage(job, kind)
+    if job.model.architecture in PROCESSOR_CLASSES:
+        return _processor_usage(job, kind, PROCESSOR_CLASSES[job.model.architecture])
     if job.training.objective.type == "reward":
         task = "SequenceClassification"
     elif job.model.architecture is ModelArchitecture.SEQ2SEQ:
@@ -160,18 +167,18 @@ def _usage(job: TrainingJob, kind: str) -> str:
     return f"## Usage\n\n```python\n{code}\n```"
 
 
-def _vision_usage(job: TrainingJob, kind: str) -> str:
-    lines = ["from transformers import AutoModelForImageTextToText, AutoProcessor", ""]
+def _processor_usage(job: TrainingJob, kind: str, auto: str) -> str:
+    lines = [f"from transformers import {auto}, AutoProcessor", ""]
     if kind == "adapter" and isinstance(job.model, HubModel):
         lines = [
             "from peft import PeftModel",
             *lines[:1],
             "",
-            f'base = AutoModelForImageTextToText.from_pretrained("{job.model.id}")',
+            f'base = {auto}.from_pretrained("{job.model.id}")',
             'model = PeftModel.from_pretrained(base, "path/to/this/folder")',
         ]
     else:
-        lines.append('model = AutoModelForImageTextToText.from_pretrained("path/to/this/folder")')
+        lines.append(f'model = {auto}.from_pretrained("path/to/this/folder")')
     lines.append('processor = AutoProcessor.from_pretrained("path/to/this/folder")')
     code = "\n".join(lines)
     return f"## Usage\n\n```python\n{code}\n```"

@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Nebulith",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "identifier": "dev.nebulith.desktop",
   "build": {
     "frontendDist": "../../web/dist",
@@ -42,18 +42,26 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "publisher": "Nebulith contributors",
-    "copyright": "Copyright 2026 Nebulith contributors. Apache-2.0.",
+    "publisher": "Aerota Inc.",
+    "copyright": "Copyright © 2026 Aerota Inc. All rights reserved.",
     "category": "DeveloperTool",
     "shortDescription": "Train and fine-tune LLMs on your own data and hardware",
     "license": "Apache-2.0",
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "displayLanguageSelector": false
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "sidebarImage": "installer/sidebar.bmp",
+        "headerImage": "installer/header.bmp",
+        "uninstallerHeaderImage": "installer/header.bmp",
+        "installerHooks": "installer/hooks.nsh"
       },
       "wix": {
-        "language": "en-US"
+        "language": "en-US",
+        "bannerPath": "installer/wix-banner.bmp",
+        "dialogImagePath": "installer/wix-dialog.bmp"
       }
     }
   }

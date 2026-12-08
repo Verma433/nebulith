@@ -27,12 +27,8 @@ from nebulith.engine.diagnosis import diagnose
 from nebulith.engine.errors import EngineError, UnsupportedFeatureError
 from nebulith.engine.evaluation import run_evaluation_sets
 from nebulith.engine.export import export_artifacts, run_plugin_exports
-from nebulith.engine.models import (
-    load_model,
-    load_processor,
-    load_tokenizer,
-    processor_tokenizer,
-)
+from nebulith.engine.media import processor_tokenizer
+from nebulith.engine.models import load_model, load_processor, load_tokenizer
 from nebulith.engine.monitor import SystemMonitor
 from nebulith.engine.provenance import build_provenance, hash_datasets, record_provenance
 from nebulith.engine.tokenizer_training import trained_tokenizer
@@ -172,9 +168,9 @@ def _attempt(
         tokenizer = processor_tokenizer(processor) if processor else load_tokenizer(job)
         model = load_model(job, tokenizer)
         causal = job.model.architecture is ModelArchitecture.CAUSAL
-        vision = processor is not None
+        media = processor is not None
         train, evaluation = load_splits(
-            job, conversational=vision or (causal and bool(tokenizer.chat_template)), vision=vision
+            job, conversational=media or (causal and bool(tokenizer.chat_template))
         )
         if primary and state.started_at is None:
             record_provenance(events, directory, build_provenance(job, directory, datasets))

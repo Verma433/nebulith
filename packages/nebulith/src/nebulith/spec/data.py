@@ -4,6 +4,7 @@ from typing import Any, Literal, Self
 from pydantic import Field, model_validator
 
 from nebulith.spec._base import (
+    HF_ASR_DOCS,
     HF_DATASETS_DOCS,
     HF_STREAMING_DOCS,
     PLUGIN_NAME_PATTERN,
@@ -21,16 +22,20 @@ class DataSchema(StrEnum):
     PREFERENCE = "preference"
     UNPAIRED_PREFERENCE = "unpaired_preference"
     PROMPT = "prompt"
+    TRANSCRIPTION = "transcription"
 
+
+MEDIA_FIELDS = frozenset({"images", "audio", "videos"})
 
 SCHEMA_FIELDS: dict[DataSchema, frozenset[str]] = {
     DataSchema.TEXT: frozenset({"text"}),
     DataSchema.PROMPT_COMPLETION: frozenset({"prompt", "completion"}),
     DataSchema.INSTRUCTION: frozenset({"instruction", "input", "output"}),
-    DataSchema.CHAT: frozenset({"messages", "images"}),
+    DataSchema.CHAT: frozenset({"messages", "images", "audio", "videos"}),
     DataSchema.PREFERENCE: frozenset({"prompt", "chosen", "rejected"}),
     DataSchema.UNPAIRED_PREFERENCE: frozenset({"prompt", "completion", "label"}),
     DataSchema.PROMPT: frozenset({"prompt"}),
+    DataSchema.TRANSCRIPTION: frozenset({"audio", "text"}),
 }
 
 
@@ -182,6 +187,37 @@ class Preprocessing(SpecModel):
     )
 
 
+class MediaSettings(SpecModel):
+    video_frames: int = param(
+        8,
+        description="Frames taken at even intervals from each video. Every frame adds image "
+        "tokens, so few frames keep memory low.",
+        ge=1,
+        le=512,
+    )
+
+
+class TranscriptionTask(StrEnum):
+    TRANSCRIBE = "transcribe"
+    TRANSLATE = "translate"
+
+
+class TranscriptionSettings(SpecModel):
+    language: str | None = param(
+        None,
+        description="Language spoken in the recordings, such as en or hindi, for multilingual "
+        "speech models such as Whisper. Leave empty for models with one language.",
+        min_length=1,
+        max_length=32,
+        docs=HF_ASR_DOCS,
+    )
+    task: TranscriptionTask = param(
+        TranscriptionTask.TRANSCRIBE,
+        description="transcribe writes what is said; translate writes it in English, for "
+        "models trained to translate, such as Whisper.",
+    )
+
+
 class DataConfig(SpecModel):
     dataset_schema: DataSchema = Field(
         alias="schema",
@@ -194,6 +230,14 @@ class DataConfig(SpecModel):
     )
     preprocessing: Preprocessing = param(
         default_factory=Preprocessing, description="Tokenization and sample preparation."
+    )
+    media: MediaSettings = param(
+        default_factory=MediaSettings,
+        description="How videos in the videos column are turned into frames.",
+    )
+    transcription: TranscriptionSettings = param(
+        default_factory=TranscriptionSettings,
+        description="Language and task of transcripts, for speech models.",
     )
     streaming: bool = param(
         default=False,

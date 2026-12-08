@@ -1,0 +1,42 @@
+apiVersion: nebulith/v1
+kind: TrainingJob
+
+metadata:
+  name: whisper-tones
+  tags: [speech, whisper, lora]
+
+model:
+  source: hf
+  id: openai/whisper-tiny
+  architecture: speech
+  dtype: float32
+
+data:
+  schema: transcription
+  train:
+    - path: ../datasets/tiny-transcription.jsonl
+      format: jsonl
+  transcription:
+    language: en
+    task: transcribe
+  preprocessing:
+    max_seq_length: 128
+
+training:
+  objective: sft
+  adapter:
+    type: lora
+    r: 16
+    target_modules: [q_proj, v_proj]
+  hyperparameters:
+    epochs: 10
+    learning_rate: 1.0e-3
+    per_device_batch_size: 4
+
+resources:
+  target: local
+  gpus_per_node: 1
+
+output:
+  exports:
+    - type: merged

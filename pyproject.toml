@@ -4,6 +4,7 @@ members = ["packages/*"]
 [tool.uv.sources]
 nebulith = { workspace = true }
 torch = [{ index = "pytorch-cuda", marker = "sys_platform != 'darwin'" }]
+torchvision = [{ index = "pytorch-cuda", marker = "sys_platform != 'darwin'" }]
 
 [[tool.uv.index]]
 name = "pytorch-cuda"

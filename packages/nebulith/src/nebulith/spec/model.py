@@ -30,6 +30,8 @@ class ModelArchitecture(StrEnum):
     CAUSAL = "causal"
     SEQ2SEQ = "seq2seq"
     VISION = "vision"
+    MULTIMODAL = "multimodal"
+    SPEECH = "speech"
 
 
 class TokenizerAlgorithm(StrEnum):
@@ -77,7 +79,10 @@ class _ModelBase(SpecModel):
         ModelArchitecture.CAUSAL,
         description="causal for decoder-only language models; seq2seq for encoder-decoder "
         "models such as T5 or BART; vision for image-text-to-text models such as Qwen2.5-VL, "
-        "Gemma 3, SmolVLM or LLaVA, trained on chats with images.",
+        "Gemma 3, SmolVLM or LLaVA, trained on chats with images or videos; multimodal for "
+        "models that also hear, such as Qwen2-Audio, Qwen2.5-Omni or Voxtral, trained on chats "
+        "with audio, images or videos; speech for speech recognizers such as Whisper, trained on "
+        "transcribed recordings.",
         docs=HF_SEQ2SEQ_DOCS,
     )
     trust_remote_code: bool = param(

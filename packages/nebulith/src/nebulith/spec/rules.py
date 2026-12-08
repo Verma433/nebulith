@@ -1,7 +1,7 @@
 from collections.abc import Callable, Iterator
 
 from nebulith.spec.checkpointing import ResumeMode
-from nebulith.spec.data import SCHEMA_FIELDS, DataFormat, DataSchema
+from nebulith.spec.data import SCHEMA_FIELDS, DataFormat, DataSchema, TranscriptionTask
 from nebulith.spec.evaluation import ScoreMetric
 from nebulith.spec.issues import Severity, SpecIssue
 from nebulith.spec.job import TrainingJob
@@ -101,10 +101,18 @@ def _pins_match_source(job: TrainingJob) -> Iterator[SpecIssue]:
 
 
 def _completion_loss_needs_prompts(job: TrainingJob) -> Iterator[SpecIssue]:
-    if job.data.preprocessing.completion_only_loss and job.data.dataset_schema is DataSchema.TEXT:
+    if not job.data.preprocessing.completion_only_loss:
+        return
+    if job.data.dataset_schema is DataSchema.TEXT:
         yield SpecIssue(
             "data.preprocessing.completion_only_loss",
             "raw text has no completion to isolate",
+            "invalid_option",
+        )
+    if job.data.dataset_schema is DataSchema.TRANSCRIPTION:
+        yield SpecIssue(
+            "data.preprocessing.completion_only_loss",
+            "a transcript is all completion; there is no prompt to leave out",
             "invalid_option",
         )
 
@@ -183,33 +191,44 @@ def _seq2seq_trains_on_pairs(job: TrainingJob) -> Iterator[SpecIssue]:
             )
 
 
-def _vision_models_fine_tune_on_chats(job: TrainingJob) -> Iterator[SpecIssue]:
-    if job.model.architecture is not ModelArchitecture.VISION:
+MEDIA_DATA = {
+    ModelArchitecture.VISION: (DataSchema.CHAT, "chat data with an images or videos column"),
+    ModelArchitecture.MULTIMODAL: (
+        DataSchema.CHAT,
+        "chat data with images, audio or videos columns",
+    ),
+    ModelArchitecture.SPEECH: (DataSchema.TRANSCRIPTION, "transcription data"),
+}
+
+
+def _media_models_fine_tune_pretrained_weights(job: TrainingJob) -> Iterator[SpecIssue]:
+    architecture = job.model.architecture
+    if architecture not in MEDIA_DATA:
         return
+    models = f"{architecture} models"
     if isinstance(job.model, ConfigModel):
         yield SpecIssue(
             "model.source",
-            "vision models start from pretrained weights and their processor; use hf or local",
+            f"{models} start from pretrained weights and their processor; use hf or local",
             "conflict",
         )
     if job.tokenizer.train is not None:
         yield SpecIssue(
-            "tokenizer.train", "vision models keep the tokenizer of their processor", "conflict"
+            "tokenizer.train", f"{models} keep the tokenizer of their processor", "conflict"
         )
     if job.training.objective.type != "sft":
-        yield SpecIssue("training.objective", "vision models train with sft", "conflict")
-    if job.data.dataset_schema is not DataSchema.CHAT:
-        yield SpecIssue(
-            "data.schema", "vision models train on chat data with an images column", "conflict"
-        )
+        yield SpecIssue("training.objective", f"{models} train with sft", "conflict")
+    schema, data = MEDIA_DATA[architecture]
+    if job.data.dataset_schema is not schema:
+        yield SpecIssue("data.schema", f"{models} train on {data}", "conflict")
     if job.data.preprocessing.packing:
         yield SpecIssue(
-            "data.preprocessing.packing", "packing does not apply to vision models", "conflict"
+            "data.preprocessing.packing", f"packing does not apply to {models}", "conflict"
         )
     if job.evaluation.sets or job.evaluation.benchmarks is not None:
         yield SpecIssue(
             "evaluation",
-            "evaluation sets and benchmarks score text-only models; vision models report "
+            f"evaluation sets and benchmarks score text-only models; {models} report "
             "validation loss",
             "conflict",
         )
@@ -217,9 +236,26 @@ def _vision_models_fine_tune_on_chats(job: TrainingJob) -> Iterator[SpecIssue]:
         if isinstance(export, GgufExport | OllamaExport | VllmExport):
             yield SpecIssue(
                 f"output.exports[{index}].type",
-                "vision models export as adapter, merged or hub",
+                f"{models} export as adapter, merged or hub",
                 "conflict",
             )
+
+
+def _transcripts_train_speech_models(job: TrainingJob) -> Iterator[SpecIssue]:
+    speech = job.model.architecture is ModelArchitecture.SPEECH
+    if job.data.dataset_schema is DataSchema.TRANSCRIPTION and not speech:
+        yield SpecIssue(
+            "data.schema",
+            "transcription data trains speech models; set model.architecture to speech",
+            "conflict",
+        )
+    settings = job.data.transcription
+    if not speech and (
+        settings.language is not None or settings.task is not TranscriptionTask.TRANSCRIBE
+    ):
+        yield SpecIssue(
+            "data.transcription", "language and task apply to speech models only", "conflict"
+        )
 
 
 def _reinforcement_samples_whole_groups(job: TrainingJob) -> Iterator[SpecIssue]:
@@ -585,7 +621,8 @@ RULES: tuple[Rule, ...] = (
     _pretraining_starts_from_config,
     _tokenizer_training_builds_a_vocabulary,
     _seq2seq_trains_on_pairs,
-    _vision_models_fine_tune_on_chats,
+    _media_models_fine_tune_pretrained_weights,
+    _transcripts_train_speech_models,
     _reinforcement_samples_whole_groups,
     _reward_models_score_sequences,
     _streaming_reads_each_sample_once,

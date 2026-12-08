@@ -4,8 +4,8 @@
 | --- | --- |
 | Product | Nebulith |
 | Document | Software Requirements Specification (SRS) |
-| Version | 0.2 (Draft) |
-| Date | 2026-12-06 |
+| Version | 0.3 (Draft) |
+| Date | 2026-12-08 |
 | Status | For review |
 
 ## Revision History
@@ -14,6 +14,7 @@
 | --- | --- | --- |
 | 0.1 | 2026-12-05 | Initial draft |
 | 0.2 | 2026-12-06 | Product named Nebulith; open decisions D-1 to D-5 resolved |
+| 0.3 | 2026-12-08 | MOD-12 and MOD-13: audio and video data, planned for v1.1 |
 
 ---
 
@@ -136,6 +137,8 @@ Priority uses MoSCoW: **M** Must, **S** Should, **C** Could. Release maps to [Se
 | MOD-9 | Load and train a custom or user-supplied tokenizer. | S | v0.3 |
 | MOD-10 | Maintain a local model registry with versions, lineage (base → fine-tuned) and tags. | S | v0.2 |
 | MOD-11 | Detect formats that cannot be trained directly (GGUF, GPTQ/AWQ inference builds) and tell the user why. | M | MVP |
+| MOD-12 | Support models that learn from audio: speech recognition (recordings with transcripts) and chat models that take audio. | S | v1.1 |
+| MOD-13 | Support models that learn from video: chats with video clips, sampled to a configurable number of frames. | S | v1.1 |
 
 ### 3.2 Dataset Management (DAT)
 
@@ -432,6 +435,7 @@ The product is technically feasible. The core value is orchestration, reproducib
 | **v0.2** | Remote and distributed | SSH and Slurm targets; multi-node; containers; auto-resume; preference methods; multi-dataset mixing; GGUF/Ollama export; run comparison; tracker plugins |
 | **v0.3** | Teams and institutions | Server mode; multi-user; RBAC; SSO; audit log; PBS and Kubernetes; pretraining from scratch; seq2seq; benchmarks; sweeps; lineage graph |
 | **v1.0** | Scale and ecosystem | Cloud provisioning; quotas; vision-language models; RL methods; public plugin SDK; large-scale engine adapters |
+| **v1.1** | Audio and video | Speech recognition; chat models with audio; video chat models |
 
 ---
 

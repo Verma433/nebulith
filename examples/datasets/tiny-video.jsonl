@@ -1,0 +1,4 @@
+{"messages": [{"role": "user", "content": "What happens in this clip?"}, {"role": "assistant", "content": "The screen fades in to red."}], "videos": ["videos/red-fade.mp4"]}
+{"messages": [{"role": "user", "content": "What happens in this clip?"}, {"role": "assistant", "content": "The screen fades in to blue."}], "videos": ["videos/blue-fade.mp4"]}
+{"messages": [{"role": "user", "content": "What happens in this clip?"}, {"role": "assistant", "content": "The screen fades in to red."}], "videos": ["videos/red-fade.mp4"]}
+{"messages": [{"role": "user", "content": "What happens in this clip?"}, {"role": "assistant", "content": "The screen fades in to blue."}], "videos": ["videos/blue-fade.mp4"]}

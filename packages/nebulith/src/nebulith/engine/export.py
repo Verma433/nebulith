@@ -8,6 +8,7 @@ from transformers import PreTrainedTokenizerBase, ProcessorMixin, Trainer
 
 from nebulith.data.weights import torch_dtype
 from nebulith.engine.card import CardFacts, model_card
+from nebulith.engine.media import apply_transcription, processor_tokenizer
 from nebulith.engine.models import head_arguments, model_class, pretrained_source
 from nebulith.engine.packaging import (
     PackagingError,
@@ -23,6 +24,7 @@ from nebulith.events import EventSink, EventType
 from nebulith.plugins import ExportContext, Exporter, Group, PluginError
 from nebulith.plugins import load as load_plugin
 from nebulith.spec.job import TrainingJob
+from nebulith.spec.model import ModelArchitecture
 from nebulith.spec.output import (
     ExportSpec,
     GgufExport,
@@ -237,6 +239,13 @@ def _merge(
         **head_arguments(job),
     )
     merged = PeftModel.from_pretrained(base, str(adapter)).merge_and_unload()
+    if job.model.architecture is ModelArchitecture.SPEECH:
+        tokenizer = (
+            processor_tokenizer(processing)
+            if isinstance(processing, ProcessorMixin)
+            else processing
+        )
+        apply_transcription(job.data.transcription, tokenizer, merged.generation_config)
     merged.save_pretrained(destination)
     processing.save_pretrained(destination)
 

@@ -227,27 +227,8 @@ def _report(facts: _Facts, *, trust_remote_code: bool) -> ModelReport:
                     "This model ships its own Python code. Training needs trust_remote_code: "
                     "enable it only if you trust the source and have reviewed the code.",
                 )
-        elif "vision_config" in config:
-            facts.add(
-                Severity.INFO,
-                "vision_language",
-                "A vision-language model: set model.architecture to vision and train it with "
-                "sft on chats with an images column.",
-            )
-        elif config.get("is_encoder_decoder") is True:
-            facts.add(
-                Severity.INFO,
-                "encoder_decoder",
-                "An encoder-decoder model: set model.architecture to seq2seq and train it with "
-                "sft on prompt and completion pairs.",
-            )
-        elif causal is False:
-            facts.add(
-                Severity.ERROR,
-                "not_causal_lm",
-                f"{model_type or 'This model'} is not a causal language model "
-                "that this release can train.",
-            )
+        elif (hint := _architecture_hint(config, model_type, causal=causal)) is not None:
+            facts.add(*hint)
         if facts.chat_template is False:
             facts.add(
                 Severity.INFO,
@@ -291,6 +272,47 @@ def _report(facts: _Facts, *, trust_remote_code: bool) -> ModelReport:
         trainable=not any(item.severity is Severity.ERROR for item in facts.findings),
         findings=facts.findings,
     )
+
+
+def _architecture_hint(
+    config: Mapping[str, Any], model_type: str | None, *, causal: bool | None
+) -> tuple[Severity, str, str] | None:
+    if "audio_config" in config:
+        return (
+            Severity.INFO,
+            "audio_language",
+            "A model that takes audio: set model.architecture to multimodal and train it "
+            "with sft on chats with an audio column.",
+        )
+    if "vision_config" in config:
+        return (
+            Severity.INFO,
+            "vision_language",
+            "A vision-language model: set model.architecture to vision and train it with "
+            "sft on chats with an images or videos column.",
+        )
+    if config.get("is_encoder_decoder") is True and "num_mel_bins" in config:
+        return (
+            Severity.INFO,
+            "speech_recognition",
+            "A speech recognizer: set model.architecture to speech and train it with sft on "
+            "transcription data, recordings with their transcripts.",
+        )
+    if config.get("is_encoder_decoder") is True:
+        return (
+            Severity.INFO,
+            "encoder_decoder",
+            "An encoder-decoder model: set model.architecture to seq2seq and train it with "
+            "sft on prompt and completion pairs.",
+        )
+    if causal is False:
+        return (
+            Severity.ERROR,
+            "not_causal_lm",
+            f"{model_type or 'This model'} is not a causal language model "
+            "that this release can train.",
+        )
+    return None
 
 
 def _weight_findings(

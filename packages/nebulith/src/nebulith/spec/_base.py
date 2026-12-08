@@ -12,6 +12,7 @@ HF_CHAT_TEMPLATE_DOCS = "https://huggingface.co/docs/transformers/main/en/chat_t
 HF_DATASETS_DOCS = "https://huggingface.co/docs/datasets/main/en/loading"
 LM_EVAL_DOCS = "https://github.com/EleutherAI/lm-evaluation-harness/blob/main/docs/interface.md"
 HF_STREAMING_DOCS = "https://huggingface.co/docs/datasets/main/en/stream"
+HF_ASR_DOCS = "https://huggingface.co/docs/transformers/main/en/tasks/asr"
 HF_SEQ2SEQ_DOCS = "https://huggingface.co/docs/transformers/main/en/tasks/summarization"
 HF_CONFIG_DOCS = "https://huggingface.co/docs/transformers/main/en/main_classes/configuration"
 HF_TOKENIZERS_DOCS = "https://huggingface.co/docs/tokenizers/main/en/components#models"

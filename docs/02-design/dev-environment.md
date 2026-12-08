@@ -111,6 +111,8 @@ uv run python scripts/desktop_runtime.py            # only the bundled runtime, 
    - `nebulith-<version>-rust.cdx.json` from `cargo metadata`;
    - `SHA256SUMS`, covering every file above.
 
+The installers' look lives in `apps/desktop/src-tauri/installer/`: `hooks.nsh` sets the NSIS font, page text and credit line, and the bitmaps come from `uv run python scripts/installer_art.py`, which renders them from `icons/source.png`. Rerun it after changing the logo.
+
 Set `NEBULITH_SIGN_THUMBPRINT` to the thumbprint of the publisher's Authenticode certificate in the Windows certificate store to sign the installers. Without it the build is unsigned and the script says so.
 
 Before tagging a release:

@@ -18,10 +18,10 @@ This page reviews the target in [SRS §6](../01-requirements/SRS.md#6-support-ma
 | --- | --- | --- | --- |
 | Model sources | Local path, Hugging Face Hub, model config | All three | Run: local and config. Hub IDs are resolved and validated; downloads are not part of the tests |
 | Weight formats | safetensors, PyTorch `.bin`, sharded | All three, through Transformers. GGUF is recognized and refused for training | Run: safetensors. Inspection covers all formats |
-| Model types | Causal LM, seq2seq, vision-language | All three | Run: all three. GPU: causal LM |
+| Model types | Causal LM, seq2seq, vision-language | All three, plus speech recognition and multimodal (audio) chat models in 1.1 | Run: all five, with images, audio and video. GPU: causal LM, Whisper tiny (speech) and SmolVLM2 256M (video). Not verified on hardware: a real audio chat model, the smallest being 7B |
 | Methods | Full FT, LoRA, QLoRA, DoRA, SFT, continued pretraining, pretraining, DPO, ORPO, KTO, SimPO, reward modeling, PPO/GRPO | All except PPO. GRPO and RLOO are the online methods. IA³ is added | Run: all offered methods. GPU: QLoRA SFT, reward model then GRPO |
 | Data formats | JSONL, JSON, CSV, TSV, Parquet, Arrow, TXT, HF datasets, PDF/DOCX/HTML/MD | All, plus data loader plugins | Run: file formats, document extraction and an SQLite loader plugin. HF datasets as for Hub models |
-| Data schemas | Raw text, prompt–completion, instruction, chat, preference | All, plus unpaired preference (KTO), prompts (RL) and chat with images | Run |
+| Data schemas | Raw text, prompt–completion, instruction, chat, preference | All, plus unpaired preference (KTO), prompts (RL), chat with images, and in 1.1 chat with audio or video and transcriptions | Run |
 | Precision | fp32, fp16, bf16, fp8, 8-bit, 4-bit (NF4) | All | Run: fp32. GPU: bf16 and NF4. Configured: fp16, fp8 and 8-bit |
 | Distribution | Single GPU, DDP, FSDP, DeepSpeed ZeRO 1/2/3, multi-node | All | GPU: single GPU. Configured: DDP, FSDP, DeepSpeed and multi-node launch. Not verified: execution across several GPUs or nodes |
 | Compute targets | Local, SSH, Slurm, PBS, Kubernetes, cloud | All six | Run: local. Stand-in: SSH bootstrap, Slurm and PBS commands, cloud provider API. Configured: Kubernetes manifests. The SSH integration test runs against a real host when `NEBULITH_TEST_REMOTE` is set |

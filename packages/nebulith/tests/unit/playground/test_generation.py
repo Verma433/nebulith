@@ -18,7 +18,7 @@ from nebulith.protocol import (
     GenerationRequest,
     GenerationSettings,
 )
-from nebulith.spec import TrainingJob, parse_spec
+from nebulith.spec import TrainingJob, parse_spec, with_changes
 
 TINY_LLAMA = {
     "model_type": "llama",
@@ -185,3 +185,12 @@ def test_the_worker_process_streams_and_queues_requests(job: TrainingJob) -> Non
     assert {first[0].position, second[0].position} == {0, 1}
     assert first[-1].type is second[-1].type is ChunkType.DONE
     assert not playground.loaded
+
+
+def test_speech_models_are_not_loaded_for_chat(job: TrainingJob) -> None:
+    speech = with_changes(job, {"model.architecture": "speech"})
+
+    chunks = _run(Models(), speech, _request())
+
+    assert chunks[-1].type is ChunkType.ERROR
+    assert "transcribe" in (chunks[-1].message or "")

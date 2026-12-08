@@ -1,0 +1,44 @@
+apiVersion: nebulith/v1
+kind: TrainingJob
+
+metadata:
+  name: audio-chat-tones
+  tags: [audio, multimodal, qlora]
+
+model:
+  source: hf
+  id: Qwen/Qwen2-Audio-7B-Instruct
+  architecture: multimodal
+  dtype: bfloat16
+  quantization:
+    method: bitsandbytes
+    bits: 4
+
+data:
+  schema: chat
+  train:
+    - path: ../datasets/tiny-audio-chat.jsonl
+      format: jsonl
+  preprocessing:
+    max_seq_length: 2048
+    completion_only_loss: true
+
+training:
+  objective: sft
+  adapter:
+    type: lora
+    r: 16
+  hyperparameters:
+    epochs: 3
+    learning_rate: 2.0e-4
+    per_device_batch_size: 1
+    gradient_accumulation_steps: 4
+  precision: bf16
+
+resources:
+  target: local
+  gpus_per_node: 1
+
+output:
+  exports:
+    - type: adapter

@@ -83,6 +83,7 @@ def test_install_plan_puts_torch_first_from_its_index() -> None:
 
     assert torch[:5] == ["uv", "pip", "install", "--python", "py"]
     assert any(item.startswith("torch") for item in torch)
+    assert any(item.startswith("torchvision") for item in torch)
     assert torch[-2:] == ["--index-url", "https://download.pytorch.org/whl/cu130"]
     assert not any(item.startswith("torch") for item in rest)
     assert any(item.startswith("transformers") for item in rest)

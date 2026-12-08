@@ -23,6 +23,9 @@ from nebulith.spec.data import DataSchema
         (["question", "answer"], DataSchema.PROMPT_COMPLETION),
         (["prompt", "chosen", "rejected"], DataSchema.PREFERENCE),
         (["prompt", "completion", "label"], DataSchema.UNPAIRED_PREFERENCE),
+        (["audio", "text"], DataSchema.TRANSCRIPTION),
+        (["recording", "transcript"], DataSchema.TRANSCRIPTION),
+        (["messages", "audio", "videos"], DataSchema.CHAT),
         (["a", "b"], None),
     ],
 )
@@ -83,4 +86,23 @@ def test_completion_only_chat_splits_the_last_turn() -> None:
     assert prepared == {
         "prompt": [{"role": "user", "content": "Hi"}],
         "completion": [{"role": "assistant", "content": "Hello"}],
+    }
+
+
+def test_media_columns_are_optional_in_chats_but_audio_is_required_in_transcripts() -> None:
+    chat = plan_columns(["messages"], {}, DataSchema.CHAT)
+    transcripts = plan_columns(["text"], {}, DataSchema.TRANSCRIPTION)
+
+    assert chat.ok
+    assert transcripts.missing == ["audio"]
+
+
+def test_media_columns_are_suggested_from_common_names() -> None:
+    suggestion = suggest_columns(DataSchema.CHAT, ["conversation", "clip", "recording", "image"])
+
+    assert suggestion == {
+        "messages": "conversation",
+        "videos": "clip",
+        "audio": "recording",
+        "images": "image",
     }

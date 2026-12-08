@@ -19,6 +19,7 @@ from nebulith.engine.errors import DataError
 from nebulith.spec import TrainingJob, with_changes
 from nebulith.spec.data import DataFormat, DataSchema, DatasetSource, PiiFilter
 
+EXAMPLES = Path(__file__).parents[5] / "examples" / "datasets"
 CHAT = [
     {"role": "user", "content": "What is 2 plus 2?"},
     {"role": "assistant", "content": "4."},
@@ -243,12 +244,13 @@ def _vision_data(tmp_path: Path) -> Path:
 
 def test_vision_runs_load_images_relative_to_the_dataset(job: TrainingJob, tmp_path: Path) -> None:
     data = _vision_data(tmp_path)
-    vision = with_changes(
+    text_only_job = with_changes(
         job, {"data.schema": "chat", "data.train": [{"path": str(data), "format": "jsonl"}]}
     )
+    vision = with_changes(text_only_job, {"model.architecture": "vision"})
 
-    train, _ = load_splits(vision, conversational=True, vision=True)
-    text_only, _ = load_splits(vision, conversational=True)
+    train, _ = load_splits(vision, conversational=True)
+    text_only, _ = load_splits(text_only_job, conversational=True)
 
     rows = [cast(dict[str, Any], row) for row in cast(Dataset, train)]
     assert sorted(len(row["images"]) for row in rows) == [0, 1]
@@ -269,11 +271,91 @@ def test_vision_runs_refuse_remote_or_missing_images(
 ) -> None:
     data = _write_jsonl(tmp_path / "vision.jsonl", [{"messages": CHAT, "images": [name]}])
     vision = with_changes(
-        job, {"data.schema": "chat", "data.train": [{"path": str(data), "format": "jsonl"}]}
+        job,
+        {
+            "model.architecture": "vision",
+            "data.schema": "chat",
+            "data.train": [{"path": str(data), "format": "jsonl"}],
+        },
     )
 
     with pytest.raises(DataError, match=message):
-        load_splits(vision, conversational=True, vision=True)
+        load_splits(vision, conversational=True)
+
+
+def _media_job(job: TrainingJob, name: str, architecture: str, schema: str = "chat") -> TrainingJob:
+    return with_changes(
+        job,
+        {
+            "model.architecture": architecture,
+            "data.schema": schema,
+            "data.train": [{"path": str(EXAMPLES / name), "format": "jsonl"}],
+        },
+    )
+
+
+def test_audio_and_video_paths_resolve_against_the_dataset_folder(job: TrainingJob) -> None:
+    audio, _ = load_splits(
+        _media_job(job, "tiny-audio-chat.jsonl", "multimodal"), conversational=True
+    )
+    video, _ = load_splits(_media_job(job, "tiny-video.jsonl", "vision"), conversational=True)
+
+    recordings = [cast(dict[str, Any], row)["audio"][0] for row in cast(Dataset, audio)]
+    clips = [cast(dict[str, Any], row)["videos"][0] for row in cast(Dataset, video)]
+    assert all(Path(path).is_absolute() and Path(path).is_file() for path in recordings + clips)
+    assert "messages" in cast(Dataset, audio).column_names
+
+
+def test_transcripts_keep_one_recording_per_row(job: TrainingJob) -> None:
+    speech = _media_job(job, "tiny-transcription.jsonl", "speech", "transcription")
+
+    train, _ = load_splits(speech, conversational=False)
+
+    row = cast(dict[str, Any], cast(Dataset, train)[0])
+    assert sorted(row) == ["audio", "text"]
+    assert Path(row["audio"]).is_file()
+
+
+def test_media_chats_keep_whole_conversations_for_completion_only_loss(job: TrainingJob) -> None:
+    audio = with_changes(
+        _media_job(job, "tiny-audio-chat.jsonl", "multimodal"),
+        {"data.preprocessing.completion_only_loss": True},
+    )
+
+    train, _ = load_splits(audio, conversational=True)
+
+    assert sorted(cast(Dataset, train).column_names) == ["audio", "messages"]
+
+
+def test_a_model_that_cannot_take_a_column_is_a_data_error(job: TrainingJob) -> None:
+    vision = _media_job(job, "tiny-audio-chat.jsonl", "vision")
+
+    with pytest.raises(DataError, match="vision models do not take audio; set model"):
+        load_splits(vision, conversational=True)
+
+
+def test_text_models_drop_audio_and_video_columns(job: TrainingJob) -> None:
+    text_only = _media_job(job, "tiny-video.jsonl", "causal")
+
+    train, _ = load_splits(text_only, conversational=True)
+
+    assert cast(Dataset, train).column_names == ["messages"]
+
+
+def test_hub_audio_stays_undecoded_for_the_collator() -> None:
+    from datasets import Audio  # noqa: PLC0415
+
+    from nebulith.engine.data import attach_files  # noqa: PLC0415
+
+    recording = str(EXAMPLES / "audio" / "low-tone.wav")
+    dataset = Dataset.from_dict({"audio": [recording], "text": ["a low tone"]})
+    dataset = dataset.cast_column("audio", Audio())
+    source = DatasetSource(path="org/speech", format=DataFormat.HF)
+
+    attached = attach_files(dataset, source, "audio")
+
+    value = cast(dict[str, Any], attached[0])["audio"]
+    assert value["path"] == recording
 
 
 def test_prompt_data_keeps_every_column_for_the_rewards(tmp_path: Path) -> None:

@@ -1,7 +1,7 @@
 from nebulith.data.columns import (
-    OPTIONAL_FIELDS,
     ColumnPlan,
     detect_schema,
+    optional_fields,
     plan_columns,
     required_fields,
     suggest_columns,
@@ -26,7 +26,6 @@ from nebulith.data.rows import (
 
 __all__ = [
     "DOCUMENT_SUFFIXES",
-    "OPTIONAL_FIELDS",
     "ColumnPlan",
     "DataError",
     "Row",
@@ -37,6 +36,7 @@ __all__ = [
     "instruction_row",
     "is_sharegpt",
     "normalize_messages",
+    "optional_fields",
     "parse_label",
     "plan_columns",
     "prompt_row",

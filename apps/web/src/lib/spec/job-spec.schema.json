@@ -286,7 +286,7 @@
         "architecture": {
           "$ref": "#/$defs/ModelArchitecture",
           "default": "causal",
-          "description": "causal for decoder-only language models; seq2seq for encoder-decoder models such as T5 or BART; vision for image-text-to-text models such as Qwen2.5-VL, Gemma 3, SmolVLM or LLaVA, trained on chats with images.",
+          "description": "causal for decoder-only language models; seq2seq for encoder-decoder models such as T5 or BART; vision for image-text-to-text models such as Qwen2.5-VL, Gemma 3, SmolVLM or LLaVA, trained on chats with images or videos; multimodal for models that also hear, such as Qwen2-Audio, Qwen2.5-Omni or Voxtral, trained on chats with audio, images or videos; speech for speech recognizers such as Whisper, trained on transcribed recordings.",
           "docs": "https://huggingface.co/docs/transformers/main/en/tasks/summarization"
         },
         "trust_remote_code": {
@@ -455,6 +455,14 @@
           "$ref": "#/$defs/Preprocessing",
           "description": "Tokenization and sample preparation."
         },
+        "media": {
+          "$ref": "#/$defs/MediaSettings",
+          "description": "How videos in the videos column are turned into frames."
+        },
+        "transcription": {
+          "$ref": "#/$defs/TranscriptionSettings",
+          "description": "Language and task of transcripts, for speech models."
+        },
         "streaming": {
           "default": false,
           "description": "Read the data as a stream instead of loading it first, for datasets larger than memory or disk. Needs max_steps.",
@@ -494,7 +502,8 @@
         "chat",
         "preference",
         "unpaired_preference",
-        "prompt"
+        "prompt",
+        "transcription"
       ],
       "title": "DataSchema",
       "type": "string"
@@ -1218,7 +1227,7 @@
         "architecture": {
           "$ref": "#/$defs/ModelArchitecture",
           "default": "causal",
-          "description": "causal for decoder-only language models; seq2seq for encoder-decoder models such as T5 or BART; vision for image-text-to-text models such as Qwen2.5-VL, Gemma 3, SmolVLM or LLaVA, trained on chats with images.",
+          "description": "causal for decoder-only language models; seq2seq for encoder-decoder models such as T5 or BART; vision for image-text-to-text models such as Qwen2.5-VL, Gemma 3, SmolVLM or LLaVA, trained on chats with images or videos; multimodal for models that also hear, such as Qwen2-Audio, Qwen2.5-Omni or Voxtral, trained on chats with audio, images or videos; speech for speech recognizers such as Whisper, trained on transcribed recordings.",
           "docs": "https://huggingface.co/docs/transformers/main/en/tasks/summarization"
         },
         "trust_remote_code": {
@@ -1736,7 +1745,7 @@
         "architecture": {
           "$ref": "#/$defs/ModelArchitecture",
           "default": "causal",
-          "description": "causal for decoder-only language models; seq2seq for encoder-decoder models such as T5 or BART; vision for image-text-to-text models such as Qwen2.5-VL, Gemma 3, SmolVLM or LLaVA, trained on chats with images.",
+          "description": "causal for decoder-only language models; seq2seq for encoder-decoder models such as T5 or BART; vision for image-text-to-text models such as Qwen2.5-VL, Gemma 3, SmolVLM or LLaVA, trained on chats with images or videos; multimodal for models that also hear, such as Qwen2-Audio, Qwen2.5-Omni or Voxtral, trained on chats with audio, images or videos; speech for speech recognizers such as Whisper, trained on transcribed recordings.",
           "docs": "https://huggingface.co/docs/transformers/main/en/tasks/summarization"
         },
         "trust_remote_code": {
@@ -1853,6 +1862,21 @@
         "type"
       ],
       "title": "MatchReward",
+      "type": "object"
+    },
+    "MediaSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "video_frames": {
+          "default": 8,
+          "description": "Frames taken at even intervals from each video. Every frame adds image tokens, so few frames keep memory low.",
+          "maximum": 512,
+          "minimum": 1,
+          "title": "Video Frames",
+          "type": "integer"
+        }
+      },
+      "title": "MediaSettings",
       "type": "object"
     },
     "Memory": {
@@ -1974,7 +1998,9 @@
       "enum": [
         "causal",
         "seq2seq",
-        "vision"
+        "vision",
+        "multimodal",
+        "speech"
       ],
       "title": "ModelArchitecture",
       "type": "string"
@@ -3347,6 +3373,42 @@
       },
       "title": "Training",
       "type": "object"
+    },
+    "TranscriptionSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "language": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Language spoken in the recordings, such as en or hindi, for multilingual speech models such as Whisper. Leave empty for models with one language.",
+          "docs": "https://huggingface.co/docs/transformers/main/en/tasks/asr",
+          "title": "Language"
+        },
+        "task": {
+          "$ref": "#/$defs/TranscriptionTask",
+          "default": "transcribe",
+          "description": "transcribe writes what is said; translate writes it in English, for models trained to translate, such as Whisper."
+        }
+      },
+      "title": "TranscriptionSettings",
+      "type": "object"
+    },
+    "TranscriptionTask": {
+      "enum": [
+        "transcribe",
+        "translate"
+      ],
+      "title": "TranscriptionTask",
+      "type": "string"
     },
     "ValidationSplit": {
       "additionalProperties": false,

@@ -7,10 +7,12 @@ from pathlib import Path
 from typing import Any, Literal, cast, overload
 
 from datasets import (
+    Audio,
     Dataset,
     Image,
     IterableDataset,
     Value,
+    Video,
     interleave_datasets,
     load_dataset,
 )
@@ -32,6 +34,7 @@ from nebulith.data.sources import builder_arguments
 from nebulith.plugins import DataLoader, Group
 from nebulith.plugins import load as load_plugin
 from nebulith.spec.data import (
+    MEDIA_FIELDS,
     SCHEMA_FIELDS,
     DataFormat,
     DataSchema,
@@ -40,18 +43,25 @@ from nebulith.spec.data import (
     PiiFilter,
 )
 from nebulith.spec.job import TrainingJob
+from nebulith.spec.model import ModelArchitecture
 
 SHUFFLE_BUFFER = 10_000
 PII_SCAN_ROWS = 10_000
 IMAGES = "images"
+MEDIA_COLUMNS: dict[ModelArchitecture, frozenset[str]] = {
+    ModelArchitecture.VISION: frozenset({"images", "videos"}),
+    ModelArchitecture.MULTIMODAL: MEDIA_FIELDS,
+    ModelArchitecture.SPEECH: frozenset({"audio"}),
+}
 
 AnyDataset = Dataset | IterableDataset
 
 
-def load_splits(
-    job: TrainingJob, *, conversational: bool, vision: bool = False
-) -> tuple[AnyDataset, AnyDataset | None]:
+def load_splits(job: TrainingJob, *, conversational: bool) -> tuple[AnyDataset, AnyDataset | None]:
+    """Training and validation data; media columns are kept for models that take them."""
     data, preprocessing = job.data, job.data.preprocessing
+    architecture = job.model.architecture
+    media = MEDIA_COLUMNS.get(architecture, frozenset())
     seed = preprocessing.shuffle_seed
 
     pii = (
@@ -64,9 +74,7 @@ def load_splits(
         dataset: Any = read_source(source, data.dataset_schema, streaming=data.streaming)
         if pii:
             dataset = redact_pii(dataset, pii)
-        if IMAGES in column_names(dataset):
-            dataset = attach_images(dataset, source) if vision else dataset.remove_columns(IMAGES)
-        return dataset
+        return attach_media(dataset, source, media, architecture)
 
     def prepare(sources: Sequence[DatasetSource]) -> AnyDataset:
         parts: list[AnyDataset] = [
@@ -74,7 +82,7 @@ def load_splits(
                 read(source),
                 data.dataset_schema,
                 conversational=conversational,
-                completion_only=preprocessing.completion_only_loss,
+                completion_only=preprocessing.completion_only_loss and not media,
             )
             for source in sources
         ]
@@ -149,7 +157,7 @@ def to_trainer_format[D: (Dataset, IterableDataset)](
                 remove_columns=columns,
             )
         case DataSchema.CHAT if completion_only:
-            kept = [column for column in columns if column != IMAGES]
+            kept = [column for column in columns if column not in MEDIA_FIELDS]
             return dataset.map(split_last_turn, remove_columns=kept)
         case DataSchema.UNPAIRED_PREFERENCE:
             return dataset.cast_column("label", Value("bool"))
@@ -159,19 +167,58 @@ def to_trainer_format[D: (Dataset, IterableDataset)](
             return dataset
 
 
+def attach_media[D: (Dataset, IterableDataset)](
+    dataset: D, source: DatasetSource, accepted: frozenset[str], architecture: ModelArchitecture
+) -> D:
+    """Resolve the media a model takes; drop media columns for text-only models."""
+    for column in [name for name in column_names(dataset) if name in MEDIA_FIELDS]:
+        if not accepted:
+            dataset = dataset.remove_columns(column)
+        elif column not in accepted:
+            advice = (
+                ""
+                if architecture is ModelArchitecture.SPEECH
+                else "; set model.architecture to multimodal"
+            )
+            raise DataError(f"{source.path}: {architecture} models do not take {column}{advice}")
+        elif column == IMAGES:
+            dataset = attach_images(dataset, source)
+        else:
+            dataset = attach_files(dataset, source, column)
+    return dataset
+
+
 def attach_images[D: (Dataset, IterableDataset)](dataset: D, source: DatasetSource) -> D:
     """Load the images a row names, by path on the target, relative to the dataset's folder."""
     feature = (dataset.features or {}).get(IMAGES)
     if feature is not None and "Image" in repr(feature):
         return dataset
-    base = _image_folder(source)
+    base = _media_folder(source)
 
     def resolve(row: Row) -> Row:
         value = row[IMAGES]
         names = [value] if isinstance(value, str) else list(value or [])
-        return {IMAGES: [_image_path(str(name), base, source.path) for name in names]}
+        return {IMAGES: [_media_path(str(name), base, source.path, IMAGES) for name in names]}
 
     return dataset.map(resolve).cast_column(IMAGES, FeatureList(Image()))
+
+
+def attach_files[D: (Dataset, IterableDataset)](
+    dataset: D, source: DatasetSource, column: str
+) -> D:
+    """Resolve audio or video paths, decoded later by the collator; Hub media stay undecoded."""
+    feature = (dataset.features or {}).get(column)
+    if isinstance(feature, Audio | Video):
+        return dataset.cast_column(column, type(feature)(decode=False))
+    base = _media_folder(source)
+
+    def resolve(row: Row) -> Row:
+        value = row[column]
+        if isinstance(value, str):
+            return {column: _media_path(value, base, source.path, column)}
+        return {column: [_media_path(str(name), base, source.path, column) for name in value or []]}
+
+    return dataset.map(resolve)
 
 
 def redact_pii[D: (Dataset, IterableDataset)](dataset: D, settings: PiiFilter) -> D:
@@ -258,23 +305,23 @@ def _apply_mapping(dataset: AnyDataset, source: DatasetSource, schema: DataSchem
     return dataset.select_columns([c for c in renamed if c in SCHEMA_FIELDS[schema]])
 
 
-def _image_folder(source: DatasetSource) -> Path | None:
+def _media_folder(source: DatasetSource) -> Path | None:
     if not source.on_target:
         return None
     path = Path(source.path).expanduser()
     return path if path.is_dir() else path.parent
 
 
-def _image_path(name: str, base: Path | None, dataset: str) -> str:
+def _media_path(name: str, base: Path | None, dataset: str, column: str) -> str:
     if "://" in name:
-        raise DataError(f"{dataset}: images must be files on the compute target, not {name}")
+        raise DataError(f"{dataset}: {column} must be files on the compute target, not {name}")
     path = Path(name).expanduser()
     if not path.is_absolute():
         if base is None:
-            raise DataError(f"{dataset}: image paths must be absolute, not {name}")
+            raise DataError(f"{dataset}: {column} paths must be absolute, not {name}")
         path = base / path
     if not path.is_file():
-        raise DataError(f"{dataset}: image {path} does not exist")
+        raise DataError(f"{dataset}: {column} file {path} does not exist")
     return str(path)
 
 

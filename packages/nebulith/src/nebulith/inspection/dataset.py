@@ -30,7 +30,14 @@ from nebulith.protocol.inspection import (
     Severity,
     TokenStats,
 )
-from nebulith.spec.data import SCHEMA_FIELDS, DataSchema, PiiAction, PiiFilter, PiiKind
+from nebulith.spec.data import (
+    MEDIA_FIELDS,
+    SCHEMA_FIELDS,
+    DataSchema,
+    PiiAction,
+    PiiFilter,
+    PiiKind,
+)
 
 if TYPE_CHECKING:
     from transformers import PreTrainedTokenizerBase
@@ -330,6 +337,8 @@ def _valid(row: Row, schema: DataSchema, index: int, findings: _Findings) -> boo
                 index,
             )
             ok = False
+        elif name in MEDIA_FIELDS and isinstance(value, dict):
+            continue
         elif isinstance(value, list):
             if not value:
                 findings.add(

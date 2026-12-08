@@ -6,10 +6,11 @@ export const SCHEMA_FIELDS: Record<string, { required: string[]; optional: strin
   text: { required: ["text"], optional: [] },
   prompt_completion: { required: ["prompt", "completion"], optional: [] },
   instruction: { required: ["instruction", "output"], optional: ["input"] },
-  chat: { required: ["messages"], optional: ["images"] },
+  chat: { required: ["messages"], optional: ["images", "audio", "videos"] },
   preference: { required: ["prompt", "chosen", "rejected"], optional: [] },
   unpaired_preference: { required: ["prompt", "completion", "label"], optional: [] },
   prompt: { required: ["prompt"], optional: [] },
+  transcription: { required: ["audio", "text"], optional: [] },
 };
 
 export const SAMPLE_SIZES = [200, 1000, 5000, 20000] as const;

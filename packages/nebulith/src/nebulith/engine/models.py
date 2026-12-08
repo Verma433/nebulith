@@ -1,7 +1,7 @@
 import json
 import os
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import torch
 from peft import (
@@ -16,8 +16,10 @@ from transformers import (
     AutoConfig,
     AutoModelForCausalLM,
     AutoModelForImageTextToText,
+    AutoModelForMultimodalLM,
     AutoModelForSeq2SeqLM,
     AutoModelForSequenceClassification,
+    AutoModelForSpeechSeq2Seq,
     AutoProcessor,
     AutoTokenizer,
     PretrainedConfig,
@@ -30,6 +32,7 @@ from nebulith.data.tokenizer import configure_tokenizer, model_source, resolve_c
 from nebulith.data.tokenizer import load_tokenizer as shared_load_tokenizer
 from nebulith.data.weights import quantization_config, torch_dtype
 from nebulith.engine.errors import EngineError
+from nebulith.engine.media import apply_transcription
 from nebulith.spec.job import TrainingJob
 from nebulith.spec.model import ConfigModel, ModelArchitecture
 from nebulith.spec.training import Adapter, AdapterType
@@ -45,6 +48,10 @@ def model_class(job: TrainingJob) -> Any:
             return AutoModelForSeq2SeqLM
         case ModelArchitecture.VISION:
             return AutoModelForImageTextToText
+        case ModelArchitecture.MULTIMODAL:
+            return AutoModelForMultimodalLM
+        case ModelArchitecture.SPEECH:
+            return AutoModelForSpeechSeq2Seq
         case ModelArchitecture.CAUSAL:
             return AutoModelForCausalLM
 
@@ -84,16 +91,24 @@ def load_tokenizer(job: TrainingJob) -> PreTrainedTokenizerBase:
     )
 
 
+PROCESSOR_ARCHITECTURES = frozenset(
+    {ModelArchitecture.VISION, ModelArchitecture.MULTIMODAL, ModelArchitecture.SPEECH}
+)
+
+
 def load_processor(job: TrainingJob) -> ProcessorMixin | None:
-    """The image and text processor of a vision model; None for text-only models."""
-    if job.model.architecture is not ModelArchitecture.VISION:
+    """The processor of a vision, multimodal or speech model; None for text-only models."""
+    architecture = job.model.architecture
+    if architecture not in PROCESSOR_ARCHITECTURES:
         return None
     source, kwargs = pretrained_source(job)
     if job.tokenizer.path:
         source, kwargs = job.tokenizer.path, {"trust_remote_code": job.model.trust_remote_code}
     processor = AutoProcessor.from_pretrained(source, **kwargs)
     if not isinstance(processor, ProcessorMixin):
-        raise EngineError(f"{source} has no image processor; is it a vision-language model?")
+        raise EngineError(f"{source} has no processor; is it a {architecture} model?")
+    if architecture is ModelArchitecture.SPEECH and not hasattr(processor, "feature_extractor"):
+        raise EngineError(f"the processor of {source} has no feature extractor for audio")
     tokenizer = getattr(processor, "tokenizer", None)
     if not isinstance(tokenizer, PreTrainedTokenizerBase):
         raise EngineError(f"the processor of {source} has no tokenizer")
@@ -102,11 +117,9 @@ def load_processor(job: TrainingJob) -> ProcessorMixin | None:
     )
     if job.tokenizer.chat_template:
         processor.chat_template = resolve_chat_template(job.tokenizer.chat_template)
+    if architecture is ModelArchitecture.SPEECH:
+        apply_transcription(job.data.transcription, tokenizer, None)
     return processor
-
-
-def processor_tokenizer(processor: ProcessorMixin) -> PreTrainedTokenizerBase:
-    return cast(PreTrainedTokenizerBase, processor.tokenizer)  # pyright: ignore[reportAttributeAccessIssue]
 
 
 def load_model(job: TrainingJob, tokenizer: PreTrainedTokenizerBase) -> TrainableModel:
@@ -136,6 +149,8 @@ def load_model(job: TrainingJob, tokenizer: PreTrainedTokenizerBase) -> Trainabl
     text_config = model.config.get_text_config()
     if getattr(text_config, "pad_token_id", None) is None:
         text_config.pad_token_id = tokenizer.pad_token_id
+    if spec.architecture is ModelArchitecture.SPEECH:
+        apply_transcription(job.data.transcription, tokenizer, model.generation_config)
     return _attach_adapter(job, model)
 
 
@@ -143,10 +158,13 @@ def peft_config(
     adapter: Adapter, architecture: ModelArchitecture, *, reward: bool = False
 ) -> PeftConfig:
     targets = adapter.target_modules
+    task: str | None
     if reward:
         task = "SEQ_CLS"
     elif architecture is ModelArchitecture.SEQ2SEQ:
         task = "SEQ_2_SEQ_LM"
+    elif architecture is ModelArchitecture.SPEECH:
+        task = None
     else:
         task = "CAUSAL_LM"
     if adapter.type is AdapterType.IA3:

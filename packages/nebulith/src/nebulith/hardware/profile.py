@@ -1,5 +1,5 @@
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -84,9 +84,11 @@ class ModelProfile:
             return default
 
         hidden = int(pick("hidden_size", "n_embd", "d_model"))
-        heads = int(pick("num_attention_heads", "n_head", "num_heads"))
+        heads = int(pick("num_attention_heads", "n_head", "num_heads", "encoder_attention_heads"))
         experts = int(pick("num_local_experts", "num_experts", "n_routed_experts", default=1))
-        dense_intermediate = pick("intermediate_size", "n_inner", "ffn_dim", default=4 * hidden)
+        dense_intermediate = pick(
+            "intermediate_size", "n_inner", "ffn_dim", "encoder_ffn_dim", default=4 * hidden
+        )
         intermediate = (
             pick("moe_intermediate_size", default=dense_intermediate)
             if experts > 1
@@ -95,7 +97,7 @@ class ModelProfile:
         return cls(
             model_type=model_type,
             hidden_size=hidden,
-            num_layers=int(pick("num_hidden_layers", "n_layer", "num_layers")),
+            num_layers=_layers(source, pick),
             num_attention_heads=heads,
             num_kv_heads=int(pick("num_key_value_heads", "num_kv_heads", default=heads)),
             head_dim=int(pick("head_dim", default=hidden // heads)),
@@ -139,3 +141,11 @@ def load_profile(
             except (HfHubHTTPError, OSError, ValueError) as exc:
                 raise ProfileError(f"cannot fetch config.json for {repo_id}: {exc}") from exc
             return ModelProfile.from_file(Path(downloaded))
+
+
+def _layers(source: Mapping[str, Any], pick: Callable[..., Any]) -> int:
+    """Decoder-only layers, or encoder and decoder layers of speech models such as Whisper."""
+    encoder, decoder = source.get("encoder_layers"), source.get("decoder_layers")
+    if isinstance(encoder, int) and isinstance(decoder, int):
+        return encoder + decoder
+    return int(pick("num_hidden_layers", "n_layer", "num_layers"))

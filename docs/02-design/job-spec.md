@@ -64,7 +64,7 @@ model:
   source: hf                       # hf | local | config
   id: Qwen/Qwen3-8B
   revision: main
-  architecture: causal             # causal | seq2seq (encoder-decoder, e.g. T5) | vision (image-text-to-text)
+  architecture: causal             # causal | seq2seq (encoder-decoder, e.g. T5) | vision (images and video) | multimodal (audio, images, video) | speech (speech recognition)
   trust_remote_code: false
   hub_kernels: false              # opt-in: downloads compiled kernels from the Hub
   dtype: bfloat16                  # float32 | float16 | bfloat16
@@ -83,7 +83,7 @@ tokenizer:
   train: null                      # learn a new tokenizer; only for source: config (section 5a)
 
 data:
-  schema: chat                     # text | prompt_completion | instruction | chat | preference | unpaired_preference | prompt
+  schema: chat                     # text | prompt_completion | instruction | chat | preference | unpaired_preference | prompt | transcription
   train:
     - path: ./data/transcripts.jsonl   # also https:// or hf:// URLs, and shard ranges {000..099}
       format: jsonl                # jsonl | json | csv | tsv | parquet | arrow | text | documents | hf
@@ -106,6 +106,11 @@ data:
       kinds: [email, phone, ip_address, credit_card, iban, us_ssn]
       placeholder: "[{kind}]"      # becomes [EMAIL], [PHONE], ...
   streaming: false                 # read as a stream; needs max_steps (section 5a)
+  media:
+    video_frames: 8                # frames sampled from each video (section 5a)
+  transcription:                   # speech models only (section 5a)
+    language: null                 # e.g. hindi; null = the model's default
+    task: transcribe               # transcribe | translate
 
 training:
   objective: sft                   # shorthand for {type: sft}; pretrain | continued_pretrain | sft | dpo | orpo | kto | simpo | reward | grpo | rloo
@@ -298,7 +303,7 @@ resources:
 - **Kubernetes storage.** The runs directory must be on a writable claim from `volumes`, at the same path where the agent sees it.
 - **Kubernetes names.** Namespace, claims, service account, priority class and pull secrets must be DNS-1123 names. Node-selector and toleration keys must be label keys.
 
-## 5a. Pretraining from scratch, seq2seq and streamed data
+## 5a. Pretraining from scratch, seq2seq, media and streamed data
 
 A model built from a configuration can train its own tokenizer and read a corpus larger than disk ([ADR-0022](adr/0022-seq2seq-scratch-models-tokenizers-and-streaming.md)):
 
@@ -361,6 +366,46 @@ training: {objective: sft, adapter: {type: lora}}
   - Exports: adapter, merged or Hub.
   - Context length: keep `max_seq_length` above the image tokens plus the text, because truncating image tokens fails the step.
 - **Text-only models.** Causal and seq2seq runs ignore an `images` column.
+
+Audio and video train the same way ([ADR-0031](adr/0031-audio-and-video-data.md)). A speech recognizer learns from recordings and their transcripts:
+
+```yaml
+model: {source: hf, id: openai/whisper-small, architecture: speech}
+data:
+  schema: transcription
+  train: [{path: /data/calls.jsonl, format: jsonl}]
+  transcription: {language: hindi, task: transcribe}
+training: {objective: sft, adapter: {type: lora, target_modules: [q_proj, v_proj]}}
+```
+
+```json
+{"audio": "audio/call-0001.wav", "text": "Thank you for calling."}
+```
+
+A chat model that hears audio uses `multimodal`, and a vision model also takes videos:
+
+```yaml
+model: {source: hf, id: HuggingFaceTB/SmolVLM2-256M-Video-Instruct, architecture: vision}
+data:
+  schema: chat
+  train: [{path: /data/clips.jsonl, format: jsonl}]
+  media: {video_frames: 8}
+  preprocessing: {max_seq_length: 8192, completion_only_loss: true}
+```
+
+```json
+{"messages": [{"role": "user", "content": "What happens in this clip?"}, {"role": "assistant", "content": "The screen fades in to red."}], "videos": ["videos/red-fade.mp4"]}
+```
+
+- **Columns.** `chat` takes optional `audio` and `videos` columns next to `images`, with the same paths, mapping and placement. `{"type": "audio"}` and `{"type": "video"}` parts place them inside a message. The `transcription` schema needs `audio` and `text`.
+- **Which model takes what.**
+  - `vision`: images and videos.
+  - `multimodal`: audio, images and videos, as far as the model supports them. Loads with `AutoModelForMultimodalLM`, e.g. Qwen2-Audio or Qwen2.5-Omni.
+  - `speech`: `transcription` data only. Loads with `AutoModelForSpeechSeq2Seq`, e.g. Whisper.
+  - Causal and seq2seq runs ignore every media column. Another mismatch is a data error.
+- **Decoding.** Audio is mixed to mono and resampled to the model's rate. `media.video_frames` frames are taken at even intervals from each video, with their timestamps. Hub audio and video features are decoded by Nebulith, so targets need no FFmpeg.
+- **Transcription.** `language` and `task` set the prefix of multilingual speech models such as Whisper, and are saved with exported models. Models without such a prefix refuse them.
+- **Limits.** As for vision models: `sft` from `hf` or `local` weights, no packing, no evaluation sets or benchmarks, and adapter, merged or Hub exports. `completion_only_loss` does not apply to transcripts. Keep `max_seq_length` above the media tokens: each video adds its frames' tokens.
 
 ## 5b. Sweeps
 

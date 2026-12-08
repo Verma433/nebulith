@@ -384,6 +384,62 @@ def test_vision_conflicts(job: TrainingJob, changes: dict[str, Any], path: str) 
     assert (path, "conflict") in _changed_issues(job, VISION | changes)
 
 
+MULTIMODAL = VISION | {"model.architecture": "multimodal"}
+SPEECH = {
+    "model.architecture": "speech",
+    "data.schema": "transcription",
+    "training.objective": "sft",
+}
+
+
+def test_multimodal_and_speech_specs_fine_tune_pretrained_models(job: TrainingJob) -> None:
+    assert check(with_changes(job, MULTIMODAL)) == []
+    assert check(with_changes(job, SPEECH)) == []
+    translated = SPEECH | {"data.transcription": {"language": "hindi", "task": "translate"}}
+    assert check(with_changes(job, translated)) == []
+    assert check(with_changes(job, VISION | {"data.media.video_frames": 16})) == []
+
+
+@pytest.mark.parametrize("spec", [MULTIMODAL, SPEECH])
+@pytest.mark.parametrize(
+    ("changes", "path"),
+    [
+        ({"training.objective": "dpo", "data.schema": "preference"}, "training.objective"),
+        ({"data.preprocessing.packing": True}, "data.preprocessing.packing"),
+        ({"output.exports": [{"type": "ollama"}]}, "output.exports[0].type"),
+        ({"evaluation.benchmarks": {"tasks": ["hellaswag"]}}, "evaluation"),
+    ],
+)
+def test_media_model_conflicts(
+    job: TrainingJob, spec: dict[str, Any], changes: dict[str, Any], path: str
+) -> None:
+    assert (path, "conflict") in _changed_issues(job, spec | changes)
+
+
+def test_speech_models_train_on_transcripts(job: TrainingJob) -> None:
+    issues = _changed_issues(job, SPEECH | {"data.schema": "chat"})
+
+    assert ("data.schema", "conflict") in issues
+
+
+def test_transcripts_train_only_speech_models(job: TrainingJob) -> None:
+    issues = _changed_issues(job, {"data.schema": "transcription", "training.objective": "sft"})
+
+    assert ("data.schema", "conflict") in issues
+
+
+def test_transcripts_have_no_prompt_to_leave_out(job: TrainingJob) -> None:
+    issues = _changed_issues(job, SPEECH | {"data.preprocessing.completion_only_loss": True})
+
+    assert ("data.preprocessing.completion_only_loss", "invalid_option") in issues
+
+
+def test_transcription_settings_need_a_speech_model(job: TrainingJob) -> None:
+    issues = _changed_issues(job, MULTIMODAL | {"data.transcription.language": "en"})
+
+    assert ("data.transcription", "conflict") in issues
+
+
 GRPO = {
     "data.schema": "prompt",
     "training.objective": {

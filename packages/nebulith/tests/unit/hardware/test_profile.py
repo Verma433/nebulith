@@ -84,3 +84,24 @@ def test_inline_config_needs_no_files(job: TrainingJob) -> None:
 def test_unreadable_config_raises(tmp_path: Path, job: TrainingJob) -> None:
     with pytest.raises(ProfileError, match="cannot read"):
         load_profile(job.model, tmp_path / "missing.json")
+
+
+def test_speech_models_count_encoder_and_decoder_layers() -> None:
+    whisper = {
+        "model_type": "whisper",
+        "d_model": 384,
+        "encoder_attention_heads": 6,
+        "encoder_ffn_dim": 1536,
+        "encoder_layers": 4,
+        "decoder_layers": 4,
+        "num_hidden_layers": 4,
+        "vocab_size": 51865,
+    }
+
+    profile = ModelProfile.from_config(whisper)
+
+    assert (profile.num_layers, profile.num_attention_heads, profile.intermediate_size) == (
+        8,
+        6,
+        1536,
+    )

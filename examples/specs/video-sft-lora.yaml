@@ -1,0 +1,41 @@
+apiVersion: nebulith/v1
+kind: TrainingJob
+
+metadata:
+  name: smolvlm2-clips
+  tags: [video, vision, lora]
+
+model:
+  source: hf
+  id: HuggingFaceTB/SmolVLM2-256M-Video-Instruct
+  architecture: vision
+  dtype: bfloat16
+
+data:
+  schema: chat
+  train:
+    - path: ../datasets/tiny-video.jsonl
+      format: jsonl
+  media:
+    video_frames: 8
+  preprocessing:
+    max_seq_length: 8192
+
+training:
+  objective: sft
+  adapter:
+    type: lora
+    r: 16
+  hyperparameters:
+    epochs: 3
+    learning_rate: 2.0e-4
+    per_device_batch_size: 1
+  precision: bf16
+
+resources:
+  target: local
+  gpus_per_node: 1
+
+output:
+  exports:
+    - type: merged

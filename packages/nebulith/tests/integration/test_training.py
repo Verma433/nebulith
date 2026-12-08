@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -545,6 +546,111 @@ def test_vision_language_models_fine_tune_on_chats_with_images(
     merged = root / "artifacts" / "merged"
     assert (merged / "processor_config.json").is_file()
     assert "AutoModelForImageTextToText" in (merged / "README.md").read_text(encoding="utf-8")
+
+
+def _media_run(
+    tiny_job: TinyJob,
+    model_dir: Path,
+    architecture: str,
+    schema: str,
+    dataset: str,
+    **changes: Any,
+) -> TrainingJob:
+    base = tiny_job({"schema": "text", "train": [{"path": "x", "format": "jsonl"}]}, architecture)
+    return with_changes(
+        base,
+        {
+            "model": {
+                "source": "local",
+                "path": str(model_dir),
+                "architecture": architecture,
+                "dtype": "float32",
+            },
+            "tokenizer.path": None,
+            "data.schema": schema,
+            "data.train": [{"path": str(EXAMPLES / "datasets" / dataset), "format": "jsonl"}],
+            "data.validation.split_ratio": 0.25,
+            "training.objective": "sft",
+            "training.adapter": {"type": "lora", "r": 4},
+            "training.hyperparameters.per_device_batch_size": 2,
+            "output.exports": [{"type": "adapter"}, {"type": "merged"}],
+        }
+        | changes,
+    )
+
+
+def _finished_with_exports(events: list[Event], root: Path) -> Path:
+    assert events[-1].type is EventType.RUN_FINISHED, _log(root)
+    losses = [e.data["loss"] for e in events if e.type is EventType.METRIC and "loss" in e.data]
+    assert losses
+    assert all(math.isfinite(loss) for loss in losses)
+    kinds = [e.data["kind"] for e in events if e.type is EventType.ARTIFACT_CREATED]
+    assert kinds[-2:] == ["adapter", "merged"]
+    merged = root / "artifacts" / "merged"
+    assert (merged / "processor_config.json").is_file()
+    return merged
+
+
+def test_speech_models_fine_tune_on_transcribed_recordings(
+    tiny_job: TinyJob, tmp_path: Path
+) -> None:
+    from media_models import tiny_whisper  # noqa: PLC0415
+
+    model_dir = tiny_whisper(tmp_path / "tiny-whisper")
+    job = _media_run(
+        tiny_job,
+        model_dir,
+        "speech",
+        "transcription",
+        "tiny-transcription.jsonl",
+        **{"evaluation.strategy": "steps", "evaluation.every": 2},
+    )
+
+    events, root = _run(job, tmp_path / "runs")
+
+    merged = _finished_with_exports(events, root)
+    assert "AutoModelForSpeechSeq2Seq" in (merged / "README.md").read_text(encoding="utf-8")
+    assert any(e.type is EventType.METRIC and "eval_loss" in e.data for e in events)
+
+
+@pytest.mark.parametrize("completion_only", [False, True])
+def test_multimodal_models_fine_tune_on_chats_with_audio(
+    tiny_job: TinyJob, tmp_path: Path, *, completion_only: bool
+) -> None:
+    from media_models import tiny_qwen2_audio  # noqa: PLC0415
+
+    model_dir = tiny_qwen2_audio(tmp_path / "tiny-qwen2-audio")
+    job = _media_run(
+        tiny_job,
+        model_dir,
+        "multimodal",
+        "chat",
+        "tiny-audio-chat.jsonl",
+        **{"data.preprocessing.completion_only_loss": completion_only},
+    )
+
+    events, root = _run(job, tmp_path / "runs")
+
+    merged = _finished_with_exports(events, root)
+    assert "AutoModelForMultimodalLM" in (merged / "README.md").read_text(encoding="utf-8")
+
+
+def test_vision_models_fine_tune_on_chats_with_videos(tiny_job: TinyJob, tmp_path: Path) -> None:
+    from media_models import tiny_qwen2_vl  # noqa: PLC0415
+
+    model_dir = tiny_qwen2_vl(tmp_path / "tiny-qwen2-vl")
+    job = _media_run(
+        tiny_job,
+        model_dir,
+        "vision",
+        "chat",
+        "tiny-video.jsonl",
+        **{"data.media.video_frames": 4},
+    )
+
+    events, root = _run(job, tmp_path / "runs")
+
+    _finished_with_exports(events, root)
 
 
 def _tiny_causal_model(offline_tokenizer: Path, directory: Path) -> Path:

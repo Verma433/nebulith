@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-08
+
+Audio and video data, built in iterations 26 and 27 of [v1.1-plan.md](docs/01-requirements/v1.1-plan.md).
+
+### Added
+
+- Audio and video (MOD-12, MOD-13; [ADR-0031](docs/02-design/adr/0031-audio-and-video-data.md)).
+  - `model.architecture: speech` fine-tunes speech recognizers such as Whisper on the new `transcription` schema: an `audio` recording and its `text`. `data.transcription.language` and `task` (`transcribe` or `translate`) set the prefix of multilingual models and are saved with exports.
+  - `model.architecture: multimodal` fine-tunes chat models that take audio, such as Qwen2-Audio and Qwen2.5-Omni.
+  - Chat data takes optional `audio` and `videos` columns of paths, like `images`. `vision` models now take videos too. `data.media.video_frames` (default 8) sets how many frames are sampled from each video, with their timestamps.
+  - Nebulith decodes the media itself: audio with soundfile and soxr, video with PyAV. Hub audio and video features work without FFmpeg. A column the model cannot take, a missing file or a URL is a data error before training starts.
+  - Images, audio and video share one collator that renders chats with the processor's template, leaves padding and media tokens out of the loss, and supports completion-only loss.
+  - Model inspection recognizes audio chat models and speech recognizers, and memory estimates count encoder and decoder layers. Model cards show how to load the processor.
+  - New templates "Speech recognition LoRA", "Audio chat QLoRA" and "Video chat LoRA"; example specs `speech-whisper-lora.yaml`, `audio-chat-lora.yaml` and `video-sft-lora.yaml`; example datasets `tiny-transcription.jsonl`, `tiny-audio-chat.jsonl` and `tiny-video.jsonl` with their recordings and clips.
+  - The engine extra adds `soundfile`, `soxr`, `av`, `torchvision` and `num2words`. The engine installer installs torch and torchvision together from the same index.
+
+### Changed
+
+- Image chats train with the Transformers trainer and Nebulith's media collator instead of TRL's SFT trainer. Specs are unchanged.
+- The playground refuses speech models, which transcribe instead of chatting.
+- The Windows installers carry the Nebulith brand: the Nebulith icon, artwork on the welcome, finish and header areas, and Segoe UI text. The welcome and finish pages credit Dharmendra Verma @ Aerota Inc. The publisher is Aerota Inc., and the copyright reads "Copyright © 2026 Aerota Inc. All rights reserved." `scripts/installer_art.py` renders the artwork from the logo.
+
 ## [1.0.0] - 2026-12-07
 
 Scale and ecosystem: quotas, vision-language models, reward models and online RL, a public plugin SDK with torchtitan and Megatron-LM engines, and cloud GPU instances. The job spec, the API and the plugin API are now stable for 1.x. Built in iterations 20 to 25 of [v1.0-plan.md](docs/01-requirements/v1.0-plan.md).

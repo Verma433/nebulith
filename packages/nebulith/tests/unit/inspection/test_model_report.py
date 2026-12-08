@@ -156,3 +156,30 @@ def test_vision_language_models_suggest_the_vision_architecture(tmp_path: Path) 
 
     assert "vision_language" in _codes(report)
     assert "not_causal_lm" not in _codes(report)
+
+
+def test_audio_models_suggest_the_multimodal_architecture(tmp_path: Path) -> None:
+    config = {
+        "model_type": "qwen2_audio",
+        "architectures": ["Qwen2AudioForConditionalGeneration"],
+        "text_config": LLAMA,
+        "audio_config": {"model_type": "qwen2_audio_encoder", "d_model": 32},
+    }
+    root = _model_dir(tmp_path / "model", config, model__safetensors=_safetensors({"a": [4]}))
+
+    assert "audio_language" in _codes(_local(root))
+
+
+def test_speech_recognizers_suggest_the_speech_architecture(tmp_path: Path) -> None:
+    config = {
+        "model_type": "whisper",
+        "architectures": ["WhisperForConditionalGeneration"],
+        "is_encoder_decoder": True,
+        "num_mel_bins": 80,
+        "d_model": 32,
+    }
+    root = _model_dir(tmp_path / "model", config, model__safetensors=_safetensors({"a": [4]}))
+
+    codes = _codes(_local(root))
+    assert "speech_recognition" in codes
+    assert "encoder_decoder" not in codes

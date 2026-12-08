@@ -1,0 +1,4 @@
+{"messages": [{"role": "user", "content": "What do you hear?"}, {"role": "assistant", "content": "I hear a low tone."}], "audio": ["audio/low-tone.wav"]}
+{"messages": [{"role": "user", "content": "What do you hear?"}, {"role": "assistant", "content": "I hear a high tone."}], "audio": ["audio/high-tone.wav"]}
+{"messages": [{"role": "user", "content": "What do you hear?"}, {"role": "assistant", "content": "I hear a rising chirp."}], "audio": ["audio/rising-chirp.wav"]}
+{"messages": [{"role": "user", "content": "What do you hear?"}, {"role": "assistant", "content": "I hear a middle tone."}], "audio": ["audio/middle-tone.wav"]}

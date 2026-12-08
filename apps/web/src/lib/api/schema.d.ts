@@ -1409,7 +1409,7 @@ export interface components {
         /** ConfigModel */
         ConfigModel: {
             /**
-             * @description causal for decoder-only language models; seq2seq for encoder-decoder models such as T5 or BART; vision for image-text-to-text models such as Qwen2.5-VL, Gemma 3, SmolVLM or LLaVA, trained on chats with images.
+             * @description causal for decoder-only language models; seq2seq for encoder-decoder models such as T5 or BART; vision for image-text-to-text models such as Qwen2.5-VL, Gemma 3, SmolVLM or LLaVA, trained on chats with images or videos; multimodal for models that also hear, such as Qwen2-Audio, Qwen2.5-Omni or Voxtral, trained on chats with audio, images or videos; speech for speech recognizers such as Whisper, trained on transcribed recordings.
              * @default causal
              */
             architecture: components["schemas"]["ModelArchitecture"];
@@ -1482,7 +1482,7 @@ export interface components {
          * DataSchema
          * @enum {string}
          */
-        DataSchema: "text" | "prompt_completion" | "instruction" | "chat" | "preference" | "unpaired_preference" | "prompt";
+        DataSchema: "text" | "prompt_completion" | "instruction" | "chat" | "preference" | "unpaired_preference" | "prompt" | "transcription";
         /** DatasetDigest */
         DatasetDigest: {
             /**
@@ -1943,7 +1943,7 @@ export interface components {
         /** HubModel */
         HubModel: {
             /**
-             * @description causal for decoder-only language models; seq2seq for encoder-decoder models such as T5 or BART; vision for image-text-to-text models such as Qwen2.5-VL, Gemma 3, SmolVLM or LLaVA, trained on chats with images.
+             * @description causal for decoder-only language models; seq2seq for encoder-decoder models such as T5 or BART; vision for image-text-to-text models such as Qwen2.5-VL, Gemma 3, SmolVLM or LLaVA, trained on chats with images or videos; multimodal for models that also hear, such as Qwen2-Audio, Qwen2.5-Omni or Voxtral, trained on chats with audio, images or videos; speech for speech recognizers such as Whisper, trained on transcribed recordings.
              * @default causal
              */
             architecture: components["schemas"]["ModelArchitecture"];
@@ -2075,7 +2075,7 @@ export interface components {
         /** LocalModel */
         LocalModel: {
             /**
-             * @description causal for decoder-only language models; seq2seq for encoder-decoder models such as T5 or BART; vision for image-text-to-text models such as Qwen2.5-VL, Gemma 3, SmolVLM or LLaVA, trained on chats with images.
+             * @description causal for decoder-only language models; seq2seq for encoder-decoder models such as T5 or BART; vision for image-text-to-text models such as Qwen2.5-VL, Gemma 3, SmolVLM or LLaVA, trained on chats with images or videos; multimodal for models that also hear, such as Qwen2-Audio, Qwen2.5-Omni or Voxtral, trained on chats with audio, images or videos; speech for speech recognizers such as Whisper, trained on transcribed recordings.
              * @default causal
              */
             architecture: components["schemas"]["ModelArchitecture"];
@@ -2170,7 +2170,7 @@ export interface components {
          * ModelArchitecture
          * @enum {string}
          */
-        ModelArchitecture: "causal" | "seq2seq" | "vision";
+        ModelArchitecture: "causal" | "seq2seq" | "vision" | "multimodal" | "speech";
         /** ModelDetail */
         ModelDetail: {
             /** Id */

@@ -15,6 +15,7 @@ from peft import PeftModel
 from transformers import (
     AutoModelForCausalLM,
     AutoModelForImageTextToText,
+    AutoModelForMultimodalLM,
     AutoModelForSeq2SeqLM,
     PreTrainedModel,
     PreTrainedTokenizerBase,
@@ -262,9 +263,14 @@ def _load(job: TrainingJob, checkpoint: str | None) -> Loaded:
     }
     if spec.quantization.enabled and checkpoint is None and device != "cpu":
         arguments["quantization_config"] = quantization_config(spec.quantization)
+    if spec.architecture is ModelArchitecture.SPEECH:
+        raise PlaygroundModelError(
+            "speech models transcribe recordings; the playground chats in text"
+        )
     model_class: Any = {
         ModelArchitecture.SEQ2SEQ: AutoModelForSeq2SeqLM,
         ModelArchitecture.VISION: AutoModelForImageTextToText,
+        ModelArchitecture.MULTIMODAL: AutoModelForMultimodalLM,
     }.get(spec.architecture, AutoModelForCausalLM)
     model = model_class.from_pretrained(source, **arguments)
     model.eval()

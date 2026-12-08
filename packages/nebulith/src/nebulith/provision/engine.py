@@ -15,6 +15,7 @@ from nebulith.provision.torch_builds import recommend
 UV_ENV = "NEBULITH_UV"
 CONSTRAINTS_ENV = "NEBULITH_ENGINE_CONSTRAINTS"
 ENGINE_EXTRA = "engine"
+TORCH_FAMILY = frozenset({"torch", "torchvision"})
 
 
 def engine_requirements() -> list[Requirement]:
@@ -72,7 +73,7 @@ def install_plan(
     wheelhouse: Path | None = None,
     constraints: Path | None = None,
 ) -> list[list[str]]:
-    """Commands that install PyTorch from its variant index, then the other engine packages.
+    """Commands that install PyTorch and torchvision from their variant index, then the rest.
 
     `constraints` pins every package to the versions a release was tested with.
     """
@@ -82,8 +83,8 @@ def install_plan(
     if constraints is not None:
         installer += ["--constraint", str(constraints)]
     requirements = engine_requirements()
-    torch = [str(req) for req in requirements if req.name == "torch"]
-    others = [str(req) for req in requirements if req.name != "torch"]
+    torch = [str(req) for req in requirements if req.name in TORCH_FAMILY]
+    others = [str(req) for req in requirements if req.name not in TORCH_FAMILY]
     if wheelhouse is not None:
         offline = ["--no-index", "--find-links", str(wheelhouse)]
         return [[*installer, *torch, *offline], [*installer, *others, *offline]]
