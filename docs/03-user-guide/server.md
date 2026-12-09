@@ -29,8 +29,8 @@ Whichever you choose:
 Build and push the image to your registry:
 
 ```sh
-docker build -t registry.example.org/nebulith:1.0.0 .
-docker push registry.example.org/nebulith:1.0.0
+docker build -t registry.example.org/nebulith:1.1.1 .
+docker push registry.example.org/nebulith:1.1.1
 ```
 
 Create a values file:
@@ -68,7 +68,7 @@ The chart runs one replica, because the run queue lives in the process. The pod 
 docker run -d --name nebulith -p 8470:8470 -v nebulith-data:/data \
   -e NEBULITH_DATABASE_URL='postgresql://nebulith:...@db/nebulith' \
   -e NEBULITH_FORWARDED_ALLOW_IPS=172.17.0.1 \
-  nebulith:1.0.0
+  nebulith:1.1.1
 ```
 
 The image starts `nebulith serve --multi-user` with the web UI on port 8470. Point your reverse proxy at it.

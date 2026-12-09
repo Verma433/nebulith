@@ -339,6 +339,14 @@ def _valid(row: Row, schema: DataSchema, index: int, findings: _Findings) -> boo
             ok = False
         elif name in MEDIA_FIELDS and isinstance(value, dict):
             continue
+        elif name in MEDIA_FIELDS and isinstance(value, list):
+            findings.add(
+                Severity.ERROR,
+                f"list:{name}",
+                f"Records with a list of {name}; each record needs one recording",
+                index,
+            )
+            ok = False
         elif isinstance(value, list):
             if not value:
                 findings.add(

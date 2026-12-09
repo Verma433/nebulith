@@ -17,9 +17,11 @@ from nebulith.engine.media import (
     MediaChatCollator,
     SpeechCollator,
     apply_transcription,
+    check_media_support,
     decode_audio,
     decode_video,
     media_token_ids,
+    transcript_limit,
 )
 from nebulith.spec.data import TranscriptionSettings, TranscriptionTask
 
@@ -79,12 +81,12 @@ def test_video_frames_are_taken_at_even_intervals() -> None:
     assert brightness[0] < brightness[-1]
 
 
-def test_short_videos_repeat_their_last_frame() -> None:
-    clip = decode_video(str(VIDEOS / "blue-fade.mp4"), 20)
+def test_short_videos_spread_their_frames_evenly() -> None:
+    clip = decode_video(str(VIDEOS / "blue-fade.mp4"), 32)
 
-    assert clip.frames.shape[0] == 20
-    assert np.array_equal(clip.frames[-1], clip.frames[-2])
-    assert clip.indices[-2:] == [15, 15]
+    assert clip.frames.shape[0] == 32
+    assert clip.indices == [index for index in range(16) for _ in range(2)]
+    assert np.array_equal(clip.frames[0], clip.frames[1])
 
 
 def test_undecodable_video_is_a_data_error(tmp_path: Path) -> None:
@@ -148,6 +150,50 @@ def test_more_placeholders_than_media_is_a_data_error() -> None:
 
     with pytest.raises(DataError, match="more audio parts"):
         _audio_collator().conversation(row)
+
+
+def test_parts_that_name_their_own_file_are_refused() -> None:
+    row = {
+        "messages": [
+            {"role": "user", "content": [{"type": "audio", "path": "clip.wav"}]},
+            {"role": "assistant", "content": "ok"},
+        ],
+    }
+
+    with pytest.raises(DataError, match="names its own file"):
+        _audio_collator().conversation(row)
+
+
+def test_placeholders_are_filled_after_a_dataset_round_trip() -> None:
+    from datasets import Dataset  # noqa: PLC0415
+
+    placeholder = [{"type": "audio"}, {"type": "text", "text": "what do you hear"}]
+    rows = [
+        {
+            "messages": [{"role": "user", "content": placeholder}],
+            "audio": [str(AUDIO / "low-tone.wav")],
+        },
+        {
+            "messages": [
+                {"role": "user", "content": [{"type": "text", "text": "hi", "path": None}]}
+            ],
+            "audio": [],
+        },
+    ]
+    stored = Dataset.from_list(rows)[0]
+
+    parts = _audio_collator().conversation(stored)[0]["content"]
+
+    assert stored["messages"][0]["content"][0]["path"] is None
+    assert isinstance(parts[0]["audio"], np.ndarray)
+
+
+def test_processors_must_take_each_media_column() -> None:
+    check_media_support(qwen2_audio_processor(), ["messages", "audio"])
+    check_media_support(qwen2_vl_processor(), ["messages", "images", "videos"])
+
+    with pytest.raises(DataError, match="does not take videos"):
+        check_media_support(qwen2_audio_processor(), ["messages", "videos"])
 
 
 def test_labels_leave_out_padding_and_audio_tokens() -> None:
@@ -229,6 +275,24 @@ def test_speech_labels_are_padded_with_the_ignore_index() -> None:
     assert batch["input_features"].shape[:2] == (2, 80)
     assert batch["labels"].shape[0] == 2
     assert (batch["labels"][0, 3:] == IGNORE_INDEX).all()
+
+
+def test_recordings_longer_than_the_model_hears_are_refused(tmp_path: Path) -> None:
+    path = tmp_path / "meeting.wav"
+    soundfile.write(path, np.zeros(16_000 * 45, dtype=np.float32), 16_000)
+    collator = SpeechCollator(whisper_processor(), max_length=32, decoder_start_token_id=None)
+
+    with pytest.raises(DataError, match="lasts 45 s; this model hears at most 30 s"):
+        collator([{"audio": str(path), "text": "a long meeting"}])
+
+
+def test_transcripts_stop_at_the_decoder_positions() -> None:
+    class Whisper:
+        max_target_positions = 448
+
+    assert transcript_limit(Whisper(), 2048) == 448
+    assert transcript_limit(Whisper(), 128) == 128
+    assert transcript_limit(object(), 2048) == 2048
 
 
 def test_a_leading_decoder_start_is_left_to_the_model() -> None:

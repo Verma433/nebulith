@@ -10,7 +10,25 @@ from huggingface_hub.errors import HfHubHTTPError
 from nebulith.spec.model import ConfigModel, HubModel, LocalModel
 
 NON_GATED_MLP = frozenset(
-    {"gpt2", "gpt_neox", "gptj", "gpt_bigcode", "opt", "bloom", "falcon", "phi", "codegen", "mpt"}
+    {
+        "gpt2",
+        "gpt_neox",
+        "gptj",
+        "gpt_bigcode",
+        "opt",
+        "bloom",
+        "falcon",
+        "phi",
+        "codegen",
+        "mpt",
+        "whisper",
+        "bart",
+        "mbart",
+        "marian",
+        "pegasus",
+        "m2m_100",
+        "blenderbot",
+    }
 )
 QKV_BIAS_BY_DEFAULT = frozenset({"qwen2", "qwen2_moe"})
 

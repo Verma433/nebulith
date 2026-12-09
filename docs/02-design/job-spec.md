@@ -397,14 +397,15 @@ data:
 {"messages": [{"role": "user", "content": "What happens in this clip?"}, {"role": "assistant", "content": "The screen fades in to red."}], "videos": ["videos/red-fade.mp4"]}
 ```
 
-- **Columns.** `chat` takes optional `audio` and `videos` columns next to `images`, with the same paths, mapping and placement. `{"type": "audio"}` and `{"type": "video"}` parts place them inside a message. The `transcription` schema needs `audio` and `text`.
+- **Columns.** `chat` takes optional `audio` and `videos` columns next to `images`, with the same paths, mapping and placement. A value is a path, a list of paths, or `{"path": ...}`, and rows may leave the column out. `{"type": "audio"}` and `{"type": "video"}` parts place them inside a message; a part that names its own file is refused, so every file goes through the same checks. The `transcription` schema needs `audio`, one recording per row, and `text`.
 - **Which model takes what.**
   - `vision`: images and videos.
   - `multimodal`: audio, images and videos, as far as the model supports them. Loads with `AutoModelForMultimodalLM`, e.g. Qwen2-Audio or Qwen2.5-Omni.
   - `speech`: `transcription` data only. Loads with `AutoModelForSpeechSeq2Seq`, e.g. Whisper.
   - Causal and seq2seq runs ignore every media column. Another mismatch is a data error.
 - **Decoding.** Audio is mixed to mono and resampled to the model's rate. `media.video_frames` frames are taken at even intervals from each video, with their timestamps. Hub audio and video features are decoded by Nebulith, so targets need no FFmpeg.
-- **Transcription.** `language` and `task` set the prefix of multilingual speech models such as Whisper, and are saved with exported models. Models without such a prefix refuse them.
+- **Transcription.** `language` and `task` set the prefix of multilingual speech models such as Whisper, and are saved with exported models. Models without such a prefix refuse them. A recording longer than the model hears (30 s for Whisper) stops the run, because the rest of its transcript would be learned without audio. Transcripts are cut at the model's decoder length (448 tokens for Whisper) as well as at `max_seq_length`.
+- **Model support.** A media column the model's processor cannot take, such as `videos` for an image-only model, stops the run before training.
 - **Limits.** As for vision models: `sft` from `hf` or `local` weights, no packing, no evaluation sets or benchmarks, and adapter, merged or Hub exports. `completion_only_loss` does not apply to transcripts. Keep `max_seq_length` above the media tokens: each video adds its frames' tokens.
 
 ## 5b. Sweeps

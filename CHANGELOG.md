@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-09
+
+Fixes from a code review and test pass of 1.1.0.
+
+### Fixed
+
+- Chat data where only some rows have audio or videos loads instead of failing, and media may be given as `{"path": ...}`. Hub datasets with lists of audio or video load undecoded.
+- A media column the model's processor cannot take, such as videos for an audio-only model, stops the run before training instead of being dropped silently.
+- Transcription rows with a list of recordings, recordings longer than the model hears (30 s for Whisper), and message parts that name their own file are reported as data errors instead of failing mid-run or training on mismatched audio. Dataset inspection flags transcription rows with a list of recordings.
+- Speech transcripts are cut at the model's decoder length (448 tokens for Whisper), which the default `max_seq_length` exceeded.
+- Short videos repeat their frames evenly instead of repeating the last frame.
+- Deduplication compares images, audio and video by file instead of by decoded object, so duplicate media rows are removed.
+- Memory estimates for Whisper and BART-family models no longer count a gated MLP.
+- The container image label, the README and the user guides name the current version; 1.1.0 left them at 1.0.0.
+
 ## [1.1.0] - 2026-12-08
 
 Audio and video data, built in iterations 26 and 27 of [v1.1-plan.md](docs/01-requirements/v1.1-plan.md).

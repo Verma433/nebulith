@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # Nebulith control plane for shared servers (ADR-0020). Build from the repository root:
-#   docker build -t nebulith:1.0.0 .
+#   docker build -t nebulith:1.1.1 .
 
 ARG PYTHON_IMAGE=python:3.12-slim-bookworm
 ARG NODE_IMAGE=node:22-bookworm-slim
@@ -36,7 +36,7 @@ FROM ${PYTHON_IMAGE}
 LABEL org.opencontainers.image.title="Nebulith" \
       org.opencontainers.image.description="Control plane for training and fine-tuning LLMs" \
       org.opencontainers.image.licenses="Apache-2.0" \
-      org.opencontainers.image.version="1.0.0"
+      org.opencontainers.image.version="1.1.1"
 RUN useradd --system --uid 10001 --user-group --home-dir /data --shell /usr/sbin/nologin nebulith \
     && mkdir -p /data \
     && chown 10001:10001 /data

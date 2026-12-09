@@ -157,3 +157,15 @@ def test_personal_data_is_a_warning_until_it_is_redacted(tmp_path: Path) -> None
     assert "1 email, 1 phone" in warning.message
     info = next(finding for finding in redacted.findings if finding.code == "pii")
     assert info.severity == "info"
+
+
+def test_transcripts_with_several_recordings_are_errors(tmp_path: Path) -> None:
+    rows = [
+        {"audio": "audio/a.wav", "text": "first"},
+        {"audio": ["audio/b.wav", "audio/c.wav"], "text": "second"},
+    ]
+    path = _jsonl(tmp_path / "speech.jsonl", rows)
+
+    report = _inspect(path, schema="transcription")
+
+    assert _codes(report).get("list:audio") == 1

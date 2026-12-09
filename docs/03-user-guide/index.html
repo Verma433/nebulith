@@ -217,7 +217,7 @@ footer{border-top:1px solid var(--ln);color:var(--mu);font-size:14px}
     <p class="phase">Install</p>
     <h2>Download Nebulith and check the file</h2>
     <ol class="do">
-      <li>From the Nebulith release page, download <code>Nebulith_1.0.0_x64-setup.exe</code>. It's the recommended file and needs no administrator rights. IT departments can use the <code>.msi</code> instead.</li>
+      <li>From the Nebulith release page, download <code>Nebulith_1.1.1_x64-setup.exe</code>. It's the recommended file and needs no administrator rights. IT departments can use the <code>.msi</code> instead.</li>
       <li>Also download <code>SHA256SUMS</code>. It lists a fingerprint for every file.</li>
       <li>Open <b>PowerShell</b> from the Start menu and run the command below. It prints the fingerprint of your download.</li>
       <li>Check that the long code matches the line for the same file in <code>SHA256SUMS</code>. If it doesn't match, delete the file and download it again.</li>
@@ -225,7 +225,7 @@ footer{border-top:1px solid var(--ln);color:var(--mu);font-size:14px}
     <div class="note tip"><b>Why check?</b>A matching fingerprint proves the file arrived complete and nobody changed it.</div>
   </div>
   <div>
-    <div class="code"><button class="copy" type="button">Copy</button><pre>Get-FileHash "$HOME\Downloads\Nebulith_1.0.0_x64-setup.exe"</pre></div>
+    <div class="code"><button class="copy" type="button">Copy</button><pre>Get-FileHash "$HOME\Downloads\Nebulith_1.1.1_x64-setup.exe"</pre></div>
     <div class="win" aria-hidden="true">
       <div class="bar"><i></i><i></i><i></i><span>Windows PowerShell</span></div>
       <div class="log" style="border-radius:0;padding:12px 14px">Algorithm  Hash
@@ -233,7 +233,7 @@ footer{border-top:1px solid var(--ln);color:var(--mu);font-size:14px}
 SHA256     3AAC22355C370A3080850439260341...
 
 <span style="color:#7ee0c0">Compare with SHA256SUMS:</span>
-3aac22355c370a3080850439260341...  Nebulith_1.0.0_x64-setup.exe</div>
+3aac22355c370a3080850439260341...  Nebulith_1.1.1_x64-setup.exe</div>
     </div>
     <p style="font-size:14px;color:var(--mu);margin-top:8px">Upper or lower case doesn't matter. The code differs for every build, so always compare with the SHA256SUMS that came with your download.</p>
   </div>
@@ -245,7 +245,7 @@ SHA256     3AAC22355C370A3080850439260341...
     <p class="phase">Install</p>
     <h2>Run the installer</h2>
     <ol class="do">
-      <li>Double-click <code>Nebulith_1.0.0_x64-setup.exe</code>.</li>
+      <li>Double-click <code>Nebulith_1.1.1_x64-setup.exe</code>.</li>
       <li>If Windows shows <b>"Windows protected your PC"</b>, click <b>More info</b> and then <b>Run anyway</b>. Windows shows this for installers that aren't code-signed. Do it only if the fingerprint from step 1 matched.</li>
       <li>Follow the installer's pages: <b>Next</b>, <b>Install</b>, then <b>Finish</b>. It takes under a minute and installs for your Windows account only.</li>
     </ol>
@@ -254,7 +254,7 @@ SHA256     3AAC22355C370A3080850439260341...
   <div class="win" aria-hidden="true">
     <div class="bar"><i></i><i></i><i></i><span>Nebulith Setup</span></div>
     <div class="main" style="min-height:240px">
-      <div class="mt">Installing Nebulith 1.0.0</div>
+      <div class="mt">Installing Nebulith 1.1.1</div>
       <div class="prog"><i style="width:72%"></i></div>
       <div class="log">Extract: runtime\python\python.exe
 Extract: runtime\uv.exe
@@ -610,7 +610,7 @@ Downloading torch (2.9 GiB) …</div>
 
 <footer class="band">
   <div class="wrap" style="display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between">
-    <span>Nebulith 1.0.0 · Apache-2.0 · Free and open source</span>
+    <span>Nebulith 1.1.1 · Apache-2.0 · Free and open source</span>
     <span>Nebulith sends no telemetry. It downloads only PyTorch and the models you choose, and only when you ask.</span>
   </div>
 </footer>

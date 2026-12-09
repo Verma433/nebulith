@@ -7,6 +7,7 @@ import pytest
 from datasets import Dataset, IterableDataset
 
 from nebulith.engine.data import (
+    attach_media,
     deduplicate,
     load_splits,
     pii_summary,
@@ -18,6 +19,7 @@ from nebulith.engine.data import (
 from nebulith.engine.errors import DataError
 from nebulith.spec import TrainingJob, with_changes
 from nebulith.spec.data import DataFormat, DataSchema, DatasetSource, PiiFilter
+from nebulith.spec.model import ModelArchitecture
 
 EXAMPLES = Path(__file__).parents[5] / "examples" / "datasets"
 CHAT = [
@@ -117,6 +119,23 @@ def test_deduplicate_keeps_first_occurrence() -> None:
     dataset = Dataset.from_list([{"text": "a"}, {"text": "b"}, {"text": "a"}])
 
     assert deduplicate(dataset)["text"] == ["a", "b"]
+
+
+def test_deduplicate_compares_images_by_their_file(tmp_path: Path) -> None:
+    from datasets import Image as ImageFeature  # noqa: PLC0415
+    from datasets import List as FeatureList  # noqa: PLC0415
+    from PIL import Image  # noqa: PLC0415
+
+    red, blue = tmp_path / "red.png", tmp_path / "blue.png"
+    Image.new("RGB", (4, 4), (255, 0, 0)).save(red)
+    Image.new("RGB", (4, 4), (0, 0, 255)).save(blue)
+    rows = [{"messages": CHAT, "images": [str(path)]} for path in (red, blue, red)]
+    dataset = Dataset.from_list(rows).cast_column("images", FeatureList(ImageFeature()))
+
+    kept = deduplicate(dataset)
+
+    assert len(kept) == 2
+    assert {image.size for row in kept for image in cast(dict[str, Any], row)["images"]} == {(4, 4)}
 
 
 def test_load_splits_dedupes_and_holds_out_validation(job: TrainingJob, tmp_path: Path) -> None:
@@ -356,6 +375,62 @@ def test_hub_audio_stays_undecoded_for_the_collator() -> None:
 
     value = cast(dict[str, Any], attached[0])["audio"]
     assert value["path"] == recording
+
+
+def _with_recording(folder: Path) -> Path:
+    (folder / "tone.wav").write_bytes((EXAMPLES / "audio" / "low-tone.wav").read_bytes())
+    return folder / "tone.wav"
+
+
+def _attached(path: Path, schema: DataSchema, architecture: ModelArchitecture) -> Dataset:
+    source = DatasetSource(path=str(path), format=DataFormat.JSONL)
+    accepted = frozenset({"audio"})
+    return attach_media(read_source(source, schema), source, accepted, architecture)
+
+
+def test_chat_rows_may_leave_out_their_media(tmp_path: Path) -> None:
+    recording = _with_recording(tmp_path)
+    rows = [{"messages": CHAT, "audio": "tone.wav"}, {"messages": CHAT}]
+    path = _write_jsonl(tmp_path / "chat.jsonl", rows)
+
+    attached = _attached(path, DataSchema.CHAT, ModelArchitecture.MULTIMODAL)
+
+    assert attached["audio"] == [[str(recording)], []]
+
+
+def test_media_may_be_named_as_a_mapping_with_a_path(tmp_path: Path) -> None:
+    recording = _with_recording(tmp_path)
+    path = _write_jsonl(
+        tmp_path / "chat.jsonl", [{"messages": CHAT, "audio": {"path": "tone.wav"}}]
+    )
+
+    attached = _attached(path, DataSchema.CHAT, ModelArchitecture.MULTIMODAL)
+
+    assert attached["audio"] == [[str(recording)]]
+
+
+def test_a_transcript_needs_exactly_one_recording(tmp_path: Path) -> None:
+    _with_recording(tmp_path)
+    path = _write_jsonl(tmp_path / "speech.jsonl", [{"audio": ["tone.wav"], "text": "a tone"}])
+
+    with pytest.raises(DataError, match="one audio recording, not a list"):
+        _attached(path, DataSchema.TRANSCRIPTION, ModelArchitecture.SPEECH)
+
+
+def test_hub_lists_of_audio_stay_undecoded() -> None:
+    from datasets import Audio  # noqa: PLC0415
+    from datasets import List as FeatureList  # noqa: PLC0415
+
+    from nebulith.engine.data import attach_files  # noqa: PLC0415
+
+    recording = str(EXAMPLES / "audio" / "low-tone.wav")
+    dataset = Dataset.from_dict({"messages": [CHAT], "audio": [[recording]]})
+    dataset = dataset.cast_column("audio", FeatureList(Audio()))
+    source = DatasetSource(path="org/audio-chats", format=DataFormat.HF)
+
+    attached = attach_files(dataset, source, "audio")
+
+    assert cast(dict[str, Any], attached[0])["audio"][0]["path"] == recording
 
 
 def test_prompt_data_keeps_every_column_for_the_rewards(tmp_path: Path) -> None:

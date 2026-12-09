@@ -30,7 +30,12 @@ from trl import (
 
 from nebulith.engine.data import AnyDataset, column_names
 from nebulith.engine.errors import UnsupportedFeatureError
-from nebulith.engine.media import MediaChatCollator, SpeechCollator
+from nebulith.engine.media import (
+    MediaChatCollator,
+    SpeechCollator,
+    check_media_support,
+    transcript_limit,
+)
 from nebulith.engine.models import TrainableModel, load_reward_model
 from nebulith.engine.rewards import reward_functions, reward_weights
 from nebulith.engine.trackers import reporters
@@ -154,6 +159,7 @@ def _media_chat_trainer(
 ) -> Trainer:
     """Chats with images, audio or videos, batched by Nebulith and scored by the model's loss."""
     preprocessing = job.data.preprocessing
+    check_media_support(processor, column_names(train))
     collator = MediaChatCollator(
         processor,
         max_length=preprocessing.max_seq_length,
@@ -186,7 +192,7 @@ def _speech_trainer(
     start = getattr(model.config, "decoder_start_token_id", None)
     collator = SpeechCollator(
         processor,
-        max_length=job.data.preprocessing.max_seq_length,
+        max_length=transcript_limit(model.config, job.data.preprocessing.max_seq_length),
         decoder_start_token_id=start if isinstance(start, int) else None,
     )
     arguments = training_arguments(job, output_dir) | {

@@ -184,7 +184,8 @@ def attach_media[D: (Dataset, IterableDataset)](
         elif column == IMAGES:
             dataset = attach_images(dataset, source)
         else:
-            dataset = attach_files(dataset, source, column)
+            single = architecture is ModelArchitecture.SPEECH
+            dataset = attach_files(dataset, source, column, single=single)
     return dataset
 
 
@@ -204,19 +205,34 @@ def attach_images[D: (Dataset, IterableDataset)](dataset: D, source: DatasetSour
 
 
 def attach_files[D: (Dataset, IterableDataset)](
-    dataset: D, source: DatasetSource, column: str
+    dataset: D, source: DatasetSource, column: str, *, single: bool = False
 ) -> D:
-    """Resolve audio or video paths, decoded later by the collator; Hub media stay undecoded."""
+    """Resolve audio or video paths, decoded later by the collator; Hub media stay undecoded.
+
+    Chat rows get a list of paths; with `single`, each row holds one recording.
+    """
     feature = (dataset.features or {}).get(column)
     if isinstance(feature, Audio | Video):
         return dataset.cast_column(column, type(feature)(decode=False))
+    inner = getattr(feature, "feature", None)
+    if isinstance(feature, FeatureList) and isinstance(inner, Audio | Video):
+        return dataset.cast_column(column, FeatureList(type(inner)(decode=False)))
     base = _media_folder(source)
+
+    def path(value: object) -> str:
+        name = value.get("path") if isinstance(value, dict) else value
+        if not isinstance(name, str) or not name:
+            raise DataError(f"{source.path}: {column} must hold file paths, not {value!r}")
+        return _media_path(name, base, source.path, column)
 
     def resolve(row: Row) -> Row:
         value = row[column]
-        if isinstance(value, str):
-            return {column: _media_path(value, base, source.path, column)}
-        return {column: [_media_path(str(name), base, source.path, column) for name in value or []]}
+        if single:
+            if isinstance(value, list):
+                raise DataError(f"{source.path}: each row needs one {column} recording, not a list")
+            return {column: path(value)}
+        values = [value] if isinstance(value, str | dict) else list(value or [])
+        return {column: [path(item) for item in values]}
 
     return dataset.map(resolve)
 
@@ -253,16 +269,32 @@ def raw_rows(source: DatasetSource) -> Iterator[Row]:
 
 
 def deduplicate(dataset: Dataset) -> Dataset:
+    """Drop repeated rows; media compare by their file path or bytes, not as decoded objects."""
     seen: set[str] = set()
+    kept: list[int] = []
+    for index, row in enumerate(_undecoded(dataset)):
+        text = json.dumps(row, sort_keys=True, default=_comparable)
+        key = hashlib.sha256(text.encode()).hexdigest()
+        if key not in seen:
+            seen.add(key)
+            kept.append(index)
+    return dataset if len(kept) == len(dataset) else dataset.select(kept)
 
-    def first_occurrence(row: Row) -> bool:
-        key = hashlib.sha256(json.dumps(row, sort_keys=True, default=str).encode()).hexdigest()
-        if key in seen:
-            return False
-        seen.add(key)
-        return True
 
-    return dataset.filter(first_occurrence)
+def _undecoded(dataset: Dataset) -> Dataset:
+    for name, feature in (dataset.features or {}).items():
+        inner = getattr(feature, "feature", None)
+        if isinstance(feature, Image | Audio | Video):
+            dataset = dataset.cast_column(name, type(feature)(decode=False))
+        elif isinstance(feature, FeatureList) and isinstance(inner, Image | Audio | Video):
+            dataset = dataset.cast_column(name, FeatureList(type(inner)(decode=False)))
+    return dataset
+
+
+def _comparable(value: object) -> str:
+    if isinstance(value, bytes):
+        return hashlib.sha256(value).hexdigest()
+    return str(value)
 
 
 def column_names(dataset: AnyDataset) -> list[str]:

@@ -4,7 +4,7 @@ Train and fine-tune large language models on your own data, on your own hardware
 
 Nebulith is an open-source platform with a graphical interface for the complete training workflow: load any supported model, import your dataset, configure every training parameter, run it on a workstation, a remote server, an HPC cluster or a cloud GPU, monitor it live, and export the result. Your data and weights never leave your infrastructure.
 
-> **Status:** version 1.0.0. The job spec (`nebulith/v1`), the REST API (`/api/v1`) and the plugin API are stable for every 1.x release ([ADR-0030](docs/02-design/adr/0030-stability-promises-for-1x.md)). The [support matrix](docs/02-design/support-matrix.md) shows what is supported and how each entry is verified.
+> **Status:** version 1.1.1. The job spec (`nebulith/v1`), the REST API (`/api/v1`) and the plugin API are stable for every 1.x release ([ADR-0030](docs/02-design/adr/0030-stability-promises-for-1x.md)). The [support matrix](docs/02-design/support-matrix.md) shows what is supported and how each entry is verified.
 
 ## Highlights
 
@@ -22,7 +22,7 @@ Nebulith is an open-source platform with a graphical interface for the complete 
 
 ## Install
 
-On Windows, download `Nebulith_1.0.0_x64-setup.exe` (per user, no administrator rights) or `Nebulith_1.0.0_x64_en-US.msi` (per machine) from the release page. Check it against `SHA256SUMS`, then start Nebulith from the Start menu. New to training models? Follow the [beginner guide](docs/03-user-guide/index.html).
+On Windows, download `Nebulith_1.1.1_x64-setup.exe` (per user, no administrator rights) or `Nebulith_1.1.1_x64_en-US.msi` (per machine) from the release page. Check it against `SHA256SUMS`, then start Nebulith from the Start menu. New to training models? Follow the [beginner guide](docs/03-user-guide/index.html).
 
 The installer contains Python and the control plane, but not PyTorch, because GPU builds are several gigabytes. Open **Targets** and choose **Install engine**. Nebulith picks the PyTorch build that matches your GPU and driver. You can also choose a build yourself, or install from a local wheel folder with `nebulith engine install --wheelhouse DIR`.
 

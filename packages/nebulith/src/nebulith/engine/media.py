@@ -18,6 +18,11 @@ DEFAULT_SAMPLING_RATE = 16_000
 PART_TYPES = {"images": "image", "audio": "audio", "videos": "video"}
 PLACEMENT_ORDER = ("images", "videos", "audio")
 VIDEO_METADATA = "video_metadata"
+PROCESSOR_PARTS = {
+    "images": ("image_processor",),
+    "videos": ("video_processor",),
+    "audio": ("feature_extractor", "audio_processor"),
+}
 
 Message = dict[str, Any]
 Media = Any
@@ -68,28 +73,28 @@ def decode_video(source: object, frames: int) -> Clip:
 
     try:
         total = _frame_count(source)
-        wanted = set(np.linspace(0, max(total - 1, 0), frames).round().astype(int).tolist())
-        kept: list[np.ndarray] = []
-        indices: list[int] = []
+        positions = np.linspace(0, max(total - 1, 0), frames).round().astype(int).tolist()
+        wanted = set(positions)
+        decoded: dict[int, np.ndarray] = {}
         with av.open(_open(source), mode="r") as container:
             stream = container.streams.video[0]
             rate = stream.average_rate or stream.guessed_rate
             for index, frame in enumerate(container.decode(stream)):
                 if index in wanted:
-                    kept.append(frame.to_ndarray(format="rgb24"))
-                    indices.append(index)
+                    decoded[index] = frame.to_ndarray(format="rgb24")
+                if index >= positions[-1]:
+                    break
     except (FFmpegError, IndexError) as exc:
         raise DataError(f"cannot decode video {_name(source)}: {exc}") from exc
-    if not kept:
+    if not decoded:
         raise DataError(f"video {_name(source)} has no frames")
-    missing = frames - len(kept)
-    kept.extend(kept[-1:] * missing)
-    indices.extend(indices[-1:] * missing)
+    last = max(decoded)
+    indices = [position if position in decoded else last for position in positions]
     return Clip(
-        frames=np.stack(kept[:frames]),
+        frames=np.stack([decoded[index] for index in indices]),
         fps=float(rate) if rate else None,
-        total_frames=max(total, indices[-1] + 1),
-        indices=indices[:frames],
+        total_frames=max(total, last + 1),
+        indices=indices,
     )
 
 
@@ -115,9 +120,22 @@ def processor_tokenizer(processor: ProcessorMixin) -> PreTrainedTokenizerBase:
 
 
 def sampling_rate(processor: ProcessorMixin) -> int:
-    extractor = getattr(processor, "feature_extractor", None)
-    rate = getattr(extractor, "sampling_rate", None)
-    return rate if isinstance(rate, int) else DEFAULT_SAMPLING_RATE
+    for name in PROCESSOR_PARTS["audio"]:
+        rate = getattr(getattr(processor, name, None), "sampling_rate", None)
+        if isinstance(rate, int):
+            return rate
+    return DEFAULT_SAMPLING_RATE
+
+
+def check_media_support(processor: ProcessorMixin, columns: Sequence[str]) -> None:
+    """Fail before training when the model's processor cannot take a media column."""
+    for column in columns:
+        parts = PROCESSOR_PARTS.get(column)
+        if parts and not any(getattr(processor, name, None) is not None for name in parts):
+            raise DataError(
+                f"this model's processor does not take {column}; "
+                f"remove the {column} column or choose a model that takes {column}"
+            )
 
 
 @dataclass
@@ -241,6 +259,14 @@ class SpeechCollator:
     def __call__(self, rows: Sequence[Row]) -> dict[str, torch.Tensor]:
         extractor: Any = getattr(self.processor, "feature_extractor")  # noqa: B009
         recordings = [decode_audio(row["audio"], self._rate) for row in rows]
+        limit = getattr(extractor, "n_samples", None)
+        for row, recording in zip(rows, recordings, strict=True):
+            if isinstance(limit, int) and len(recording) > limit:
+                raise DataError(
+                    f"recording {_name(row['audio'])} lasts {len(recording) / self._rate:.0f} s; "
+                    f"this model hears at most {limit / self._rate:.0f} s, so the rest of its "
+                    "transcript would be learned without audio. Split it into shorter clips"
+                )
         batch = dict(extractor(recordings, sampling_rate=self._rate, return_tensors="pt"))
         tokenizer = processor_tokenizer(self.processor)
         encoded = tokenizer(
@@ -256,6 +282,12 @@ class SpeechCollator:
             labels = labels[:, 1:]
         batch["labels"] = labels
         return batch
+
+
+def transcript_limit(config: object, max_seq_length: int) -> int:
+    """Transcript tokens a speech model can learn: its decoder positions bound the spec's limit."""
+    positions = getattr(config, "max_target_positions", None)
+    return min(max_seq_length, positions) if isinstance(positions, int) else max_seq_length
 
 
 def apply_transcription(
@@ -294,13 +326,18 @@ def _with_parts(message: Mapping[str, Any]) -> Message:
 
 
 def _fill(part: Message, media: dict[str, deque[Media]]) -> Message:
-    kind = part.get("type")
+    kind = str(part.get("type"))
     column = next((name for name, value in PART_TYPES.items() if value == kind), None)
-    if column is None or any(key in part for key in (kind, "path", "url")):
+    if column is None:
         return part
+    if any(part.get(key) is not None for key in (kind, "path", "url")):
+        raise DataError(
+            f"this {kind} part names its own file; put the file in the row's {column} column "
+            f'and leave the part as {{"type": "{kind}"}}'
+        )
     if not media[column]:
         raise DataError(f"a message has more {kind} parts than the row's {column} column holds")
-    return part | _part(str(kind), media[column].popleft())
+    return part | _part(kind, media[column].popleft())
 
 
 def _part(kind: str, value: Media) -> Message:
